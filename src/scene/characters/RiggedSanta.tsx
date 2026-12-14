@@ -1,11 +1,16 @@
 import { useFrame } from '@react-three/fiber';
 import { type RefObject, useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
-import { getFabricNormalMap } from '../../assets/proceduralTextures';
 import { christmasAudioEngine } from '../../audio/audioEngine';
 import { playSleighBells } from '../../audio/soundEffects';
 import { useVillage } from '../../state/villageStore';
 import { createSantaPatrolCurve, villageCollisionWorld } from '../collisionSystem';
+import {
+  getMinifigTorsoGeometry,
+  LegoClawHand,
+  LegoMinifigHeadBase,
+} from '../lego/LegoMinifigParts';
+import { getLegoMaterial, LEGO_COLORS } from '../lego/legoKit';
 import { getGroundHeight } from '../terrainMath';
 
 interface SantaFigureProps {
@@ -18,7 +23,9 @@ interface SantaFigureProps {
 }
 
 /**
- * Shared articulated Santa geometry used both on the village plaza patrol and seated in the sleigh.
+ * Iconic LEGO Santa Minifigure!
+ * Blocky red legs + black boots, trapezoidal red torso with white fur trim & gold buckle,
+ * C-claw white mittens, classic yellow LEGO head, molded white LEGO beard & Santa hat.
  */
 function SantaFigure({
   showContactShadow = true,
@@ -28,155 +35,114 @@ function SantaFigure({
   rightLegRef,
   headRef,
 }: SantaFigureProps) {
-  const fabricNormal = useMemo(() => getFabricNormalMap(), []);
-  const coatGeo = useMemo(() => {
-    const pts = [
-      new THREE.Vector2(0.36, 0),
-      new THREE.Vector2(0.34, 0.2),
-      new THREE.Vector2(0.31, 0.4),
-      new THREE.Vector2(0.24, 0.56),
-      new THREE.Vector2(0.11, 0.64),
-    ];
-    return new THREE.LatheGeometry(pts, 22);
-  }, []);
+  const torsoGeo = useMemo(() => getMinifigTorsoGeometry(), []);
+  const redMat = useMemo(() => getLegoMaterial(LEGO_COLORS.red, 'plastic'), []);
+  const whiteMat = useMemo(() => getLegoMaterial(LEGO_COLORS.white, 'plastic'), []);
+  const blackMat = useMemo(() => getLegoMaterial(LEGO_COLORS.black, 'plastic'), []);
+  const goldMat = useMemo(() => getLegoMaterial(LEGO_COLORS.pearlGold, 'metallic'), []);
 
   return (
-    <>
+    <group scale={1.15}>
       {showContactShadow && (
         <mesh position={[0, 0.015, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-          <circleGeometry args={[0.38, 18]} />
-          <meshBasicMaterial color="#0b172c" transparent opacity={0.3} depthWrite={false} />
+          <circleGeometry args={[0.34, 16]} />
+          <meshBasicMaterial color="#0b172c" transparent opacity={0.28} depthWrite={false} />
         </mesh>
       )}
 
-      {/* Sturdy Winter Boots */}
-      {[-0.13, 0.13].map((lx, i) => (
-        <group key={`boot-${lx}`} ref={i === 0 ? leftLegRef : rightLegRef} position={[lx, 0.36, 0]}>
-          <mesh position={[0, -0.14, 0]} castShadow>
-            <capsuleGeometry args={[0.078, 0.16, 6, 10]} />
-            <meshStandardMaterial color="#b41c2c" roughness={0.82} />
+      {/* LEGO Hip Block */}
+      <mesh position={[0, 0.36, 0]} material={redMat} castShadow>
+        <boxGeometry args={[0.38, 0.1, 0.2]} />
+      </mesh>
+
+      {/* Iconic Blocky LEGO Legs + Black Boot Feet */}
+      {[-0.1, 0.1].map((lx, i) => (
+        <group key={`boot-${lx}`} ref={i === 0 ? leftLegRef : rightLegRef} position={[lx, 0.34, 0]}>
+          <mesh position={[0, -0.12, 0]} material={redMat} castShadow>
+            <boxGeometry args={[0.165, 0.22, 0.18]} />
           </mesh>
-          <mesh position={[0, -0.28, 0.05]} castShadow>
-            <capsuleGeometry args={[0.082, 0.1, 6, 10]} />
-            <meshStandardMaterial color="#1f1713" roughness={0.48} />
+          {/* Black LEGO boot base & stepped toe */}
+          <mesh position={[0, -0.27, 0.025]} material={blackMat} castShadow>
+            <boxGeometry args={[0.168, 0.11, 0.24]} />
           </mesh>
         </group>
       ))}
 
-      {/* Jolly Velvet Coat & Shearling Trim */}
-      <mesh geometry={coatGeo} position={[0, 0.38, 0]} castShadow receiveShadow>
-        <meshStandardMaterial
-          color="#9e1726"
-          normalMap={fabricNormal}
-          normalScale={new THREE.Vector2(0.4, 0.4)}
-          roughness={0.86}
-        />
+      {/* Classic Trapezoidal LEGO Minifigure Torso */}
+      <mesh geometry={torsoGeo} position={[0, 0.4, 0]} material={redMat} castShadow receiveShadow />
+      {/* White Fur Coat Hem & Center Placket */}
+      <mesh position={[0, 0.43, 0.115]} material={whiteMat}>
+        <boxGeometry args={[0.42, 0.065, 0.03]} />
       </mesh>
-      <mesh position={[0, 0.4, 0]} rotation={[Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[0.34, 0.062, 12, 24]} />
-        <meshStandardMaterial color="#f5f8fd" normalMap={fabricNormal} roughness={0.95} />
+      <mesh position={[0, 0.62, 0.112]} material={whiteMat}>
+        <boxGeometry args={[0.075, 0.36, 0.025]} />
       </mesh>
-      <mesh position={[0, 0.68, 0.28]}>
-        <boxGeometry args={[0.09, 0.42, 0.06]} />
-        <meshStandardMaterial color="#f5f8fd" normalMap={fabricNormal} roughness={0.95} />
+      {/* Black Belt & Pearl Gold Buckle */}
+      <mesh position={[0, 0.51, 0]} material={blackMat}>
+        <boxGeometry args={[0.42, 0.075, 0.23]} />
       </mesh>
-
-      {/* Black Leather Belt + Gold Buckle */}
-      <mesh position={[0, 0.62, 0]}>
-        <cylinderGeometry args={[0.335, 0.335, 0.09, 20]} />
-        <meshStandardMaterial color="#1f1713" roughness={0.45} />
-      </mesh>
-      <mesh position={[0, 0.62, 0.33]}>
-        <boxGeometry args={[0.13, 0.12, 0.04]} />
-        <meshStandardMaterial color="#f5c451" metalness={0.86} roughness={0.22} />
+      <mesh position={[0, 0.51, 0.12]} material={goldMat}>
+        <boxGeometry args={[0.11, 0.095, 0.03]} />
       </mesh>
 
-      {/* Arms & Mittens */}
-      <group ref={leftArmRef} position={[-0.31, 0.84, 0]}>
-        <mesh position={[0, -0.16, 0]} castShadow>
-          <capsuleGeometry args={[0.068, 0.18, 6, 10]} />
-          <meshStandardMaterial color="#b91c2c" roughness={0.84} />
+      {/* LEGO Minifigure Arms & C-Claw White Mittens */}
+      <group ref={leftArmRef} position={[-0.22, 0.76, 0]}>
+        <mesh position={[-0.02, -0.11, 0]} rotation={[0, 0, 0.12]} material={redMat} castShadow>
+          <boxGeometry args={[0.1, 0.24, 0.11]} />
         </mesh>
-        <mesh position={[0, -0.3, 0]}>
-          <sphereGeometry args={[0.072, 10, 10]} />
-          <meshStandardMaterial color="#f5f8fd" roughness={0.92} />
-        </mesh>
+        <LegoClawHand color={LEGO_COLORS.white} position={[-0.04, -0.25, 0.04]} />
       </group>
-      <group ref={rightArmRef} position={[0.31, 0.84, 0]}>
-        <mesh position={[0, -0.16, 0]} castShadow>
-          <capsuleGeometry args={[0.068, 0.18, 6, 10]} />
-          <meshStandardMaterial color="#b91c2c" roughness={0.84} />
+      <group ref={rightArmRef} position={[0.22, 0.76, 0]}>
+        <mesh position={[0.02, -0.11, 0]} rotation={[0, 0, -0.12]} material={redMat} castShadow>
+          <boxGeometry args={[0.1, 0.24, 0.11]} />
         </mesh>
-        <mesh position={[0, -0.3, 0]}>
-          <sphereGeometry args={[0.072, 10, 10]} />
-          <meshStandardMaterial color="#f5f8fd" roughness={0.92} />
-        </mesh>
+        <LegoClawHand color={LEGO_COLORS.white} position={[0.04, -0.25, 0.04]} />
       </group>
 
-      {/* Head, Beard, Mustache, Glasses & Santa Hat */}
-      <group ref={headRef} position={[0, 1.09, 0]}>
-        <mesh castShadow>
-          <sphereGeometry args={[0.19, 16, 16]} />
-          <meshStandardMaterial color="#f4c5a4" roughness={0.72} />
-        </mesh>
-        {/* Full Layered White Beard */}
-        <mesh position={[0, -0.11, 0.13]} castShadow>
-          <sphereGeometry args={[0.155, 14, 14]} />
-          <meshStandardMaterial color="#f7f9fe" roughness={0.94} />
-        </mesh>
-        <mesh position={[0, -0.22, 0.1]} scale={[0.8, 1.15, 0.65]}>
-          <sphereGeometry args={[0.12, 12, 12]} />
-          <meshStandardMaterial color="#f7f9fe" roughness={0.94} />
-        </mesh>
-        {/* Mustache & Rosy Nose */}
-        {[-0.055, 0.055].map((mx, i) => (
-          <mesh
-            key={`mustache-${mx}`}
-            position={[mx, -0.03, 0.19]}
-            rotation={[0, 0, i === 0 ? 0.25 : -0.25]}
-            scale={[1.3, 0.7, 0.7]}
-          >
-            <sphereGeometry args={[0.046, 10, 10]} />
-            <meshStandardMaterial color="#ffffff" roughness={0.92} />
-          </mesh>
-        ))}
-        <mesh position={[0, 0.01, 0.2]}>
-          <sphereGeometry args={[0.036, 10, 10]} />
-          <meshStandardMaterial color="#e67e7e" roughness={0.65} />
-        </mesh>
-        {/* Spectacles & Eyes */}
-        {[-0.062, 0.062].map((ex) => (
-          <group key={`eye-${ex}`} position={[ex, 0.055, 0.165]}>
-            <mesh>
-              <sphereGeometry args={[0.022, 8, 8]} />
-              <meshStandardMaterial color="#1d222e" roughness={0.25} />
+      {/* Classic Yellow Cylindrical LEGO Head + Molded Beard + Santa Hat */}
+      <group ref={headRef} position={[0, 0.98, 0]}>
+        <LegoMinifigHeadBase color={LEGO_COLORS.yellow} />
+
+        {/* Classic Printed Black Dot Eyes & Gold Glasses */}
+        {[-0.055, 0.055].map((ex) => (
+          <group key={`eye-${ex}`} position={[ex, 0.03, 0.145]}>
+            <mesh material={blackMat}>
+              <cylinderGeometry args={[0.02, 0.02, 0.015, 8]} />
             </mesh>
-            <mesh position={[0, 0, 0.015]}>
-              <torusGeometry args={[0.035, 0.006, 6, 14]} />
-              <meshStandardMaterial color="#eab343" metalness={0.8} roughness={0.25} />
+            <mesh position={[0, 0, 0.008]} material={goldMat}>
+              <torusGeometry args={[0.032, 0.006, 6, 12]} />
             </mesh>
           </group>
         ))}
-        {/* Fur-Trimmed Santa Hat */}
-        <mesh position={[0, 0.11, 0]} rotation={[Math.PI / 2, 0, 0]}>
-          <torusGeometry args={[0.175, 0.052, 8, 18]} />
-          <meshStandardMaterial color="#f7f9fe" roughness={0.95} />
+
+        {/* Molded LEGO White Santa Beard & Mustache */}
+        <mesh position={[0, -0.14, 0.12]} material={whiteMat} castShadow>
+          <boxGeometry args={[0.28, 0.2, 0.12]} />
         </mesh>
-        <mesh position={[0, 0.27, -0.05]} rotation={[-0.28, 0, 0]} castShadow>
-          <coneGeometry args={[0.165, 0.36, 16]} />
-          <meshStandardMaterial color="#b91c2c" roughness={0.85} />
+        <mesh position={[0, -0.26, 0.11]} material={whiteMat} castShadow>
+          <boxGeometry args={[0.2, 0.1, 0.1]} />
         </mesh>
-        <mesh position={[0, 0.42, -0.14]}>
+        <mesh position={[0, -0.04, 0.165]} material={whiteMat}>
+          <boxGeometry args={[0.19, 0.055, 0.05]} />
+        </mesh>
+
+        {/* Classic LEGO Molded Santa Hat */}
+        <mesh position={[0, 0.115, 0]} material={whiteMat} castShadow>
+          <cylinderGeometry args={[0.17, 0.175, 0.07, 16]} />
+        </mesh>
+        <mesh position={[0, 0.25, -0.03]} rotation={[-0.25, 0, 0]} material={redMat} castShadow>
+          <coneGeometry args={[0.16, 0.3, 14]} />
+        </mesh>
+        <mesh position={[0, 0.38, -0.1]} material={whiteMat}>
           <sphereGeometry args={[0.052, 10, 10]} />
-          <meshStandardMaterial color="#f7f9fe" roughness={0.95} />
         </mesh>
       </group>
-    </>
+    </group>
   );
 }
 
 /**
- * Seated Santa holding leather reins and waving from the flying sleigh during test flights.
+ * Seated LEGO Santa holding reins and waving from the flying sleigh during test flights.
  */
 export function SleighSanta() {
   const { sleighFlightActive, motionPaused } = useVillage();
@@ -194,17 +160,18 @@ export function SleighSanta() {
           new THREE.Vector3(side * 0.26, 0.86, 1.06),
           new THREE.Vector3(side * 0.45, 0.56, 1.18),
         ]);
-        return new THREE.TubeGeometry(curve, 14, 0.014, 6, false);
+        return new THREE.TubeGeometry(curve, 14, 0.016, 6, false);
       }),
     [],
   );
+  const reinMat = useMemo(() => getLegoMaterial(LEGO_COLORS.reddishBrown, 'plastic'), []);
 
   useFrame((state) => {
     if (!sleighFlightActive) return;
     const t = state.clock.elapsedTime;
     if (leftLegRef.current && rightLegRef.current) {
-      leftLegRef.current.rotation.x = -1.08;
-      rightLegRef.current.rotation.x = -1.08;
+      leftLegRef.current.rotation.x = -1.2;
+      rightLegRef.current.rotation.x = -1.2;
     }
     if (leftArmRef.current) {
       leftArmRef.current.rotation.x = -0.98 + (motionPaused ? 0 : Math.sin(t * 7) * 0.08);
@@ -222,7 +189,7 @@ export function SleighSanta() {
 
   return (
     <group name="sleigh-santa" visible={sleighFlightActive}>
-      <group position={[0, 0.29, 0.36]} scale={1.06}>
+      <group position={[0, 0.32, 0.36]} scale={1.04}>
         <SantaFigure
           showContactShadow={false}
           leftArmRef={leftArmRef}
@@ -233,9 +200,7 @@ export function SleighSanta() {
         />
       </group>
       {reinGeometries.map((geo, idx) => (
-        <mesh key={`rein-${idx === 0 ? 'left' : 'right'}`} geometry={geo}>
-          <meshStandardMaterial color="#4a2612" roughness={0.7} />
-        </mesh>
+        <mesh key={`rein-${idx === 0 ? 'left' : 'right'}`} geometry={geo} material={reinMat} />
       ))}
     </group>
   );
@@ -254,6 +219,7 @@ export function RiggedSanta() {
 
   const patrolCurve = useMemo(() => createSantaPatrolCurve(), []);
   const smoothedPosRef = useRef<[number, number] | null>(null);
+  const yawRef = useRef<number | null>(null);
 
   const tmpPos = useMemo(() => new THREE.Vector3(), []);
   const tmpNext = useMemo(() => new THREE.Vector3(), []);
@@ -273,7 +239,6 @@ export function RiggedSanta() {
       waveBurstRef.current = Math.max(0, waveBurstRef.current - clampedDelta * 0.7);
     }
 
-    // Hide ground Santa and clear his collision volume while he rides in the Sleigh Test Flight
     root.visible = !sleighFlightActive;
     if (sleighFlightActive) {
       villageCollisionWorld.removeAgent('santa');
@@ -293,6 +258,8 @@ export function RiggedSanta() {
     patrolCurve.getPointAt((u + 0.012) % 1, tmpNext);
 
     const resolved = villageCollisionWorld.resolveAgent('santa', tmpPos.x, tmpPos.z, 0.4, 60);
+    const prevX = smoothedPosRef.current ? smoothedPosRef.current[0] : resolved.x;
+    const prevZ = smoothedPosRef.current ? smoothedPosRef.current[1] : resolved.z;
     if (!smoothedPosRef.current) {
       smoothedPosRef.current = [resolved.x, resolved.z];
     } else {
@@ -309,22 +276,35 @@ export function RiggedSanta() {
       );
     }
     const [renderX, renderZ] = smoothedPosRef.current;
+    const moveDx = renderX - prevX;
+    const moveDz = renderZ - prevZ;
 
     const t = state.clock.elapsedTime;
     const stride = motionPaused || shouldYield ? 0 : Math.sin(t * 5.2);
     const groundY = getGroundHeight(renderX, renderZ);
     const lookX = tmpNext.x + (resolved.x - tmpPos.x);
     const lookZ = tmpNext.z + (resolved.z - tmpPos.z);
-    const nextY = getGroundHeight(lookX, lookZ);
 
     const bounce =
       partyMode && !motionPaused ? Math.abs(Math.sin(t * 4.5)) * 0.14 : Math.abs(stride) * 0.04;
     root.position.set(renderX, groundY + bounce, renderZ);
-    root.lookAt(lookX, nextY, lookZ);
+
+    const targetYaw =
+      Math.hypot(moveDx, moveDz) > 0.002
+        ? Math.atan2(moveDx, moveDz)
+        : Math.atan2(lookX - renderX, lookZ - renderZ);
+    if (yawRef.current === null) {
+      yawRef.current = targetYaw;
+    } else {
+      let diff = ((targetYaw - yawRef.current + Math.PI) % (Math.PI * 2)) - Math.PI;
+      if (diff < -Math.PI) diff += Math.PI * 2;
+      yawRef.current += diff * (1 - Math.exp(-clampedDelta * 10));
+    }
+    root.rotation.set(0, yawRef.current, 0);
 
     if (leftLegRef.current && rightLegRef.current) {
-      leftLegRef.current.rotation.x = stride * 0.42;
-      rightLegRef.current.rotation.x = -stride * 0.42;
+      leftLegRef.current.rotation.x = stride * 0.48;
+      rightLegRef.current.rotation.x = -stride * 0.48;
     }
     if (leftArmRef.current && rightArmRef.current) {
       const bands = christmasAudioEngine.bands;

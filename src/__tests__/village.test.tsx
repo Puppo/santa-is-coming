@@ -32,6 +32,7 @@ import {
   SNOWMAN_PLACEMENTS,
   STATIC_ELF_PLACEMENTS,
   signedDistanceCircleToObb,
+  TRAIN_CAR_OFFSETS,
   TRAIN_CAR_RADIUS,
   TRAIN_TRACK_RADIUS,
   VillageCollisionWorld,
@@ -803,5 +804,53 @@ describe('Village Spatial Clearance & Collision Avoidance', () => {
     expect(minGarlandClearance).toBeGreaterThan(0.5);
     expect(minGiftClearance).toBeGreaterThan(0.35);
     expect(minBuildingClearance).toBeGreaterThan(0.5);
+  });
+
+  it('keeps LEGO train cars, flying reindeer pairs, and yielding elves cleanly separated with zero inter-part clipping', () => {
+    // 1. Consecutive LEGO train cars (chassis length 0.56) must maintain positive chord clearance
+    const trainChassisLength = 0.56;
+    for (let i = 0; i < TRAIN_CAR_OFFSETS.length - 1; i++) {
+      const a0 = TRAIN_CAR_OFFSETS[i];
+      const a1 = TRAIN_CAR_OFFSETS[i + 1];
+      const chordDist = Math.hypot(
+        (Math.cos(a0) - Math.cos(a1)) * TRAIN_TRACK_RADIUS,
+        (Math.sin(a0) - Math.sin(a1)) * TRAIN_TRACK_RADIUS,
+      );
+      expect(chordDist - trainChassisLength).toBeGreaterThan(0.14);
+    }
+
+    // 2. Consecutive LEGO reindeer pairs (scaled nose-to-tail ~0.97) must never clip during aerial turns
+    const track = createSleighFlightTrack();
+    const posA = new THREE.Vector3();
+    const posB = new THREE.Vector3();
+    const qA = new THREE.Quaternion();
+    const qB = new THREE.Quaternion();
+    const worldA = new THREE.Vector3();
+    const worldB = new THREE.Vector3();
+    let minPairDist = Number.POSITIVE_INFINITY;
+
+    for (let step = 0; step <= 200; step++) {
+      const u = step / 200;
+      for (let p = 0; p < PAIR_LEAD_DISTANCES.length - 1; p++) {
+        track.sampleCarriagePose(u, PAIR_LEAD_DISTANCES[p], posA, qA);
+        track.sampleCarriagePose(u, PAIR_LEAD_DISTANCES[p + 1], posB, qB);
+        for (const sideX of REINDEER_SIDE_X) {
+          worldA.set(sideX, 0, 0).applyQuaternion(qA).add(posA);
+          worldB.set(sideX, 0, 0).applyQuaternion(qB).add(posB);
+          const d = worldA.distanceTo(worldB);
+          if (d < minPairDist) minPairDist = d;
+        }
+      }
+    }
+    expect(minPairDist).toBeGreaterThan(1.0);
+
+    // 3. Equal-priority carrier elf yields when approaching a stopped peer directly ahead
+    const world = new VillageCollisionWorld();
+    world.resetDynamicState();
+    world.resolveAgent('carrier-0', -6.8, 2.0, 0.3, 40);
+    world.resolveAgent('carrier-1', -6.8, 1.0, 0.3, 40);
+    expect(world.shouldYield('carrier-1', -6.8, 1.2, 0.3, 40)).toBe(true);
+    // Moving away from the peer must NOT deadlock
+    expect(world.shouldYield('carrier-1', -6.8, 0.8, 0.3, 40)).toBe(false);
   });
 });

@@ -1,11 +1,6 @@
 import { useFrame } from '@react-three/fiber';
 import { useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { useAsyncGltf } from '../../assets/asyncAssets';
-import { enhanceHolidayGltf, smoothMeshNormalsInPlace } from '../../assets/enhanceMaterials';
-import { MODEL_PATHS, type ModelKey } from '../../assets/modelRegistry';
-import { useSnowPbr, useStonePbr } from '../../assets/pbrMaterials';
-import { getFabricNormalMap } from '../../assets/proceduralTextures';
 import { playMagicChime } from '../../audio/soundEffects';
 import { useVillage } from '../../state/villageStore';
 import { ChimneySmoke } from '../ChimneySmoke';
@@ -17,6 +12,16 @@ import {
   TRAIN_TRACK_RADIUS,
   villageCollisionWorld,
 } from '../collisionSystem';
+import {
+  buildCustomLegoBoxGeometry,
+  getLegoBrickGeometry,
+  getLegoMaterial,
+  getLegoRoundBrickGeometry,
+  LEGO_COLORS,
+  LEGO_PLATE_H,
+  LEGO_STUD_H,
+  LEGO_STUD_R,
+} from '../lego/legoKit';
 import { PhotogrammetryBench, VictorianStreetLamp } from '../PolyHavenProp';
 import { RealisticGift } from '../RealisticGift';
 import { HeroChristmasSpruce } from '../RealisticSpruce';
@@ -24,22 +29,168 @@ import { getGroundHeight } from '../terrainMath';
 
 const SLEEPER_COUNT = 34;
 
-function SmoothedTrainCar({ model }: { model: ModelKey }) {
-  const gltf = useAsyncGltf(MODEL_PATHS[model]);
-  const cloned = useMemo(() => {
-    if (!gltf) return null;
-    const copy = gltf.scene.clone(true);
-    smoothMeshNormalsInPlace(copy, 55);
-    enhanceHolidayGltf(copy, { roughness: 0.34, metalness: 0.25, envMapIntensity: 1.35 });
-    return copy;
-  }, [gltf]);
+/**
+ * 100% Brick-Built LEGO Holiday Express Train Cars (Set #10254 style!).
+ * Oriented with local +Z as forward direction along the circular track.
+ */
+function LegoTrainCar({ kind }: { kind: 'locomotive' | 'tender' | 'gifts' | 'logs' }) {
+  const redMat = useMemo(() => getLegoMaterial(LEGO_COLORS.red, 'plastic'), []);
+  const greenMat = useMemo(() => getLegoMaterial(LEGO_COLORS.green, 'plastic'), []);
+  const blackMat = useMemo(() => getLegoMaterial(LEGO_COLORS.black, 'plastic'), []);
+  const yellowMat = useMemo(() => getLegoMaterial(LEGO_COLORS.yellow, 'plastic'), []);
+  const goldMat = useMemo(() => getLegoMaterial(LEGO_COLORS.pearlGold, 'metallic'), []);
+  const brownMat = useMemo(() => getLegoMaterial(LEGO_COLORS.reddishBrown, 'plastic'), []);
+  const grayMat = useMemo(() => getLegoMaterial(LEGO_COLORS.darkBluishGray, 'plastic'), []);
 
-  if (!cloned) return null;
+  const chassisGeo = useMemo(() => buildCustomLegoBoxGeometry(0.42, 0.1, 0.56, true, 0.2), []);
+  const roofGeo = useMemo(() => buildCustomLegoBoxGeometry(0.46, 0.08, 0.32, true, 0.2), []);
+  const coalStudGeo = useMemo(() => getLegoRoundBrickGeometry(0.4, 0.75, true, 8), []);
+  const logGeo = useMemo(() => getLegoRoundBrickGeometry(0.4, 3.8, true, 8), []);
 
-  return <primitive object={cloned} scale={1.45} rotation={[0, -Math.PI / 2, 0]} />;
+  const wheelPositions: Array<[number, number]> = [
+    [-0.22, -0.17],
+    [0.22, -0.17],
+    [-0.22, 0.17],
+    [0.22, 0.17],
+  ];
+
+  return (
+    <group>
+      {/* Black LEGO Chassis Base + Red Train Wheels with Pearl Gold Stud Hubs */}
+      <mesh position={[0, 0.09, 0]} geometry={chassisGeo} material={blackMat} castShadow />
+      {wheelPositions.map(([wx, wz]) => (
+        <group key={`wh-${wx}-${wz}`} position={[wx, 0.1, wz]}>
+          <mesh rotation={[0, 0, Math.PI / 2]} material={redMat} castShadow>
+            <cylinderGeometry args={[0.095, 0.095, 0.065, 12]} />
+          </mesh>
+          <mesh
+            position={[Math.sign(wx) * 0.036, 0, 0]}
+            rotation={[0, 0, Math.PI / 2]}
+            material={goldMat}
+          >
+            <cylinderGeometry args={[0.04, 0.04, 0.022, 8]} />
+          </mesh>
+        </group>
+      ))}
+      {/* LEGO Coupler Pin cleanly bridging the inter-car gap without overlapping */}
+      {kind !== 'logs' && (
+        <mesh position={[0, 0.11, -0.34]} material={blackMat}>
+          <boxGeometry args={[0.07, 0.05, 0.14]} />
+        </mesh>
+      )}
+
+      {kind === 'locomotive' && (
+        <>
+          {/* Classic Green LEGO Steam Boiler */}
+          <mesh
+            position={[0, 0.33, 0.09]}
+            rotation={[Math.PI / 2, 0, 0]}
+            material={greenMat}
+            castShadow
+          >
+            <cylinderGeometry args={[0.16, 0.16, 0.36, 14]} />
+          </mesh>
+          {/* Gold Boiler Band & Glowing Headlight Stud */}
+          <mesh position={[0, 0.33, 0.18]} rotation={[Math.PI / 2, 0, 0]} material={goldMat}>
+            <cylinderGeometry args={[0.17, 0.17, 0.05, 14]} />
+          </mesh>
+          <mesh position={[0, 0.35, 0.28]} rotation={[Math.PI / 2, 0, 0]}>
+            <cylinderGeometry args={[0.06, 0.06, 0.04, 10]} />
+            <meshBasicMaterial color={[2.8, 2.2, 0.8]} toneMapped={false} />
+          </mesh>
+          {/* Tall Black LEGO Funnel Chimney */}
+          <mesh position={[0, 0.54, 0.18]} material={blackMat} castShadow>
+            <cylinderGeometry args={[0.072, 0.058, 0.24, 10]} />
+          </mesh>
+          <mesh position={[0, 0.67, 0.18]} material={goldMat} castShadow>
+            <cylinderGeometry args={[0.09, 0.072, 0.05, 10]} />
+          </mesh>
+          {/* Red Driver's Cab & Studded Black Roof */}
+          <mesh position={[0, 0.36, -0.15]} material={redMat} castShadow>
+            <boxGeometry args={[0.4, 0.34, 0.26]} />
+          </mesh>
+          <mesh position={[0, 0.54, -0.15]} geometry={roofGeo} material={blackMat} castShadow />
+          {/* Yellow LEGO Cowcatcher */}
+          <mesh position={[0, 0.13, 0.32]} rotation={[0.42, 0, 0]} material={yellowMat} castShadow>
+            <boxGeometry args={[0.34, 0.12, 0.11]} />
+          </mesh>
+        </>
+      )}
+
+      {kind === 'tender' && (
+        <>
+          <mesh position={[0, 0.3, 0]} material={redMat} castShadow>
+            <boxGeometry args={[0.38, 0.24, 0.48]} />
+          </mesh>
+          {/* Pile of Black LEGO 1x1 Round Stud "Coal" */}
+          {[
+            [-0.07, 0.42, -0.11],
+            [0.07, 0.42, -0.08],
+            [0, 0.46, 0.02],
+            [-0.07, 0.42, 0.11],
+            [0.07, 0.42, 0.1],
+          ].map(([cx, cy, cz]) => (
+            <mesh
+              key={`coal-${cx}-${cz}`}
+              position={[cx, cy, cz]}
+              geometry={coalStudGeo}
+              material={blackMat}
+              castShadow
+            />
+          ))}
+        </>
+      )}
+
+      {kind === 'gifts' && (
+        <>
+          <mesh position={[0, 0.22, 0]} material={greenMat} castShadow>
+            <boxGeometry args={[0.4, 0.1, 0.52]} />
+          </mesh>
+          <RealisticGift
+            position={[0, 0.27, 0.12]}
+            boxColor={LEGO_COLORS.red}
+            ribbonColor={LEGO_COLORS.yellow}
+            scale={0.52}
+          />
+          <RealisticGift
+            position={[0, 0.27, -0.13]}
+            boxColor={LEGO_COLORS.blue}
+            ribbonColor={LEGO_COLORS.yellow}
+            scale={0.5}
+          />
+        </>
+      )}
+
+      {kind === 'logs' && (
+        <>
+          <mesh position={[0, 0.22, 0]} material={grayMat} castShadow>
+            <boxGeometry args={[0.4, 0.1, 0.52]} />
+          </mesh>
+          {[
+            [-0.09, 0.33],
+            [0.09, 0.33],
+            [0, 0.45],
+          ].map(([lx, ly]) => (
+            <mesh
+              key={`tlog-${lx}-${ly}`}
+              position={[lx, ly, -0.23]}
+              rotation={[Math.PI / 2, 0, 0]}
+              geometry={logGeo}
+              material={brownMat}
+              castShadow
+            />
+          ))}
+        </>
+      )}
+    </group>
+  );
 }
 
-function HandcraftedSnowman({
+/**
+ * Brick-Built LEGO Snowman (stacked studded white brick tiers, orange LEGO cone carrot nose,
+ * black 1x1 stud eyes/buttons, red brick scarf, black LEGO top hat with stud).
+ */
+function LegoSnowman({
   position,
   rotationY = 0,
   onTap,
@@ -48,8 +199,17 @@ function HandcraftedSnowman({
   rotationY?: number;
   onTap?: () => void;
 }) {
-  const snow = useSnowPbr(1.5);
-  const fabric = useMemo(() => getFabricNormalMap(), []);
+  const whiteMat = useMemo(() => getLegoMaterial(LEGO_COLORS.white, 'plastic'), []);
+  const redMat = useMemo(() => getLegoMaterial(LEGO_COLORS.red, 'plastic'), []);
+  const blackMat = useMemo(() => getLegoMaterial(LEGO_COLORS.black, 'plastic'), []);
+  const orangeMat = useMemo(() => getLegoMaterial(LEGO_COLORS.orange, 'plastic'), []);
+  const brownMat = useMemo(() => getLegoMaterial(LEGO_COLORS.reddishBrown, 'plastic'), []);
+
+  const lowerGeo = useMemo(() => getLegoBrickGeometry(2.4, 3.6, 2.4, true, 10), []);
+  const midGeo = useMemo(() => getLegoBrickGeometry(1.85, 3.2, 1.85, true, 10), []);
+  const headGeo = useMemo(() => getLegoBrickGeometry(1.35, 2.5, 1.35, true, 10), []);
+  const brimGeo = useMemo(() => getLegoRoundBrickGeometry(1.8, 0.6, true, 14), []);
+  const crownGeo = useMemo(() => getLegoRoundBrickGeometry(1.1, 2.2, true, 14), []);
 
   return (
     <group
@@ -67,73 +227,79 @@ function HandcraftedSnowman({
         document.body.style.cursor = 'auto';
       }}
     >
-      {/* Packed Snow Spheres */}
-      <mesh position={[0, 0.38, 0]} scale={[1.05, 0.92, 1.02]} castShadow receiveShadow>
-        <sphereGeometry args={[0.42, 18, 16]} />
-        <meshStandardMaterial map={snow.map} normalMap={snow.normalMap} roughness={0.86} />
+      {/* Stacked White LEGO Round Bricks */}
+      <mesh position={[0, 0, 0]} geometry={lowerGeo} material={whiteMat} castShadow receiveShadow />
+      <mesh
+        position={[0, 0.48, 0]}
+        geometry={midGeo}
+        material={whiteMat}
+        castShadow
+        receiveShadow
+      />
+      <mesh
+        position={[0, 0.96, 0]}
+        geometry={headGeo}
+        material={whiteMat}
+        castShadow
+        receiveShadow
+      />
+
+      {/* Red LEGO Scarf Plate & Hanging Tile */}
+      <mesh position={[0, 0.9, 0]} material={redMat} castShadow>
+        <boxGeometry args={[0.56, 0.11, 0.56]} />
       </mesh>
-      <mesh position={[0, 0.88, 0]} scale={[1.02, 0.95, 1.0]} castShadow receiveShadow>
-        <sphereGeometry args={[0.3, 18, 16]} />
-        <meshStandardMaterial map={snow.map} normalMap={snow.normalMap} roughness={0.86} />
-      </mesh>
-      <mesh position={[0, 1.28, 0]} castShadow receiveShadow>
-        <sphereGeometry args={[0.21, 18, 16]} />
-        <meshStandardMaterial map={snow.map} normalMap={snow.normalMap} roughness={0.85} />
+      <mesh position={[0.16, 0.78, 0.28]} rotation={[0.12, 0, -0.18]} material={redMat} castShadow>
+        <boxGeometry args={[0.12, 0.28, 0.07]} />
       </mesh>
 
-      {/* Knitted Scarf */}
-      <mesh position={[0, 1.1, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow>
-        <torusGeometry args={[0.18, 0.055, 10, 20]} />
-        <meshStandardMaterial color="#a91e2e" normalMap={fabric} roughness={0.92} />
-      </mesh>
-      <mesh position={[0.14, 0.94, 0.14]} rotation={[0.15, 0, -0.25]} castShadow>
-        <boxGeometry args={[0.09, 0.32, 0.04]} />
-        <meshStandardMaterial color="#a91e2e" normalMap={fabric} roughness={0.92} />
-      </mesh>
-
-      {/* Coal Eyes, Buttons & Carrot Nose */}
-      {[-0.075, 0.075].map((ex) => (
-        <mesh key={`eye-${ex}`} position={[ex, 1.32, 0.185]}>
-          <sphereGeometry args={[0.025, 8, 8]} />
-          <meshStandardMaterial color="#1d1e22" roughness={0.65} />
+      {/* Black 1x1 Stud Eyes & Buttons + Orange LEGO Cone Carrot Nose */}
+      {[-0.08, 0.08].map((ex) => (
+        <mesh
+          key={`eye-${ex}`}
+          position={[ex, 1.16, 0.22]}
+          rotation={[Math.PI / 2, 0, 0]}
+          material={blackMat}
+        >
+          <cylinderGeometry args={[0.032, 0.032, 0.04, 8]} />
         </mesh>
       ))}
-      {[0.76, 0.92].map((by) => (
-        <mesh key={`btn-${by}`} position={[0, by, 0.29]}>
-          <sphereGeometry args={[0.026, 8, 8]} />
-          <meshStandardMaterial color="#1d1e22" roughness={0.65} />
+      {[0.62, 0.76].map((by) => (
+        <mesh
+          key={`btn-${by}`}
+          position={[0, by, 0.31]}
+          rotation={[Math.PI / 2, 0, 0]}
+          material={blackMat}
+        >
+          <cylinderGeometry args={[0.036, 0.036, 0.04, 8]} />
         </mesh>
       ))}
-      <mesh position={[0, 1.26, 0.26]} rotation={[Math.PI / 2, 0, 0]} castShadow>
-        <coneGeometry args={[0.036, 0.19, 10]} />
-        <meshStandardMaterial color="#e06d24" roughness={0.62} />
+      <mesh
+        position={[0, 1.09, 0.31]}
+        rotation={[Math.PI / 2, 0, 0]}
+        material={orangeMat}
+        castShadow
+      >
+        <coneGeometry args={[0.042, 0.2, 8]} />
       </mesh>
 
-      {/* Natural Twig Arms */}
+      {/* Brown LEGO Bar Arms */}
       {[-1, 1].map((side) => (
         <mesh
           key={side}
-          position={[side * 0.38, 0.96, 0.04]}
-          rotation={[0, 0, side * -0.88]}
+          position={[side * 0.38, 0.78, 0.02]}
+          rotation={[0, 0, side * -0.95]}
+          material={brownMat}
           castShadow
         >
-          <cylinderGeometry args={[0.018, 0.028, 0.44, 6]} />
-          <meshStandardMaterial color="#4a3121" roughness={0.94} />
+          <cylinderGeometry args={[0.028, 0.028, 0.44, 8]} />
         </mesh>
       ))}
 
-      {/* Felt Top Hat with Gold Ribbon */}
-      <mesh position={[0, 1.46, 0]} castShadow>
-        <cylinderGeometry args={[0.25, 0.25, 0.035, 18]} />
-        <meshStandardMaterial color="#23252a" normalMap={fabric} roughness={0.88} />
-      </mesh>
-      <mesh position={[0, 1.59, 0]} castShadow>
-        <cylinderGeometry args={[0.15, 0.16, 0.24, 18]} />
-        <meshStandardMaterial color="#23252a" normalMap={fabric} roughness={0.88} />
-      </mesh>
-      <mesh position={[0, 1.5, 0]}>
-        <cylinderGeometry args={[0.165, 0.165, 0.045, 18]} />
-        <meshStandardMaterial color="#a91e2e" roughness={0.65} />
+      {/* Classic LEGO Black Top Hat with Red Band & Stud */}
+      <mesh position={[0, 1.3, 0]} geometry={brimGeo} material={blackMat} castShadow />
+      <mesh position={[0, 1.37, 0]} geometry={crownGeo} material={blackMat} castShadow />
+      <mesh position={[0, 1.4, 0]} material={redMat}>
+        <cylinderGeometry args={[0.185, 0.185, 0.06, 14]} />
       </mesh>
     </group>
   );
@@ -150,8 +316,11 @@ export function GreatTreePlaza() {
     announceKey,
   } = useVillage();
 
-  const stone = useStonePbr(2);
-  const snow = useSnowPbr(1.5);
+  const lightGrayMat = useMemo(() => getLegoMaterial(LEGO_COLORS.lightBluishGray, 'plastic'), []);
+  const darkGrayMat = useMemo(() => getLegoMaterial(LEGO_COLORS.darkBluishGray, 'plastic'), []);
+  const whiteMat = useMemo(() => getLegoMaterial(LEGO_COLORS.white, 'plastic'), []);
+  const brownMat = useMemo(() => getLegoMaterial(LEGO_COLORS.reddishBrown, 'plastic'), []);
+  const sleeperGeo = useMemo(() => buildCustomLegoBoxGeometry(0.52, 0.06, 0.14, true, 0.16), []);
 
   const trainAngleRef = useRef(0);
   const locoRef = useRef<THREE.Group>(null);
@@ -162,12 +331,28 @@ export function GreatTreePlaza() {
   const [snowmanHop, setSnowmanHop] = useState(0);
   const dummy = useMemo(() => new THREE.Object3D(), []);
 
+  // Full grid of white LEGO studs on the Great Tree pedestal top
+  const pedestalStuds = useMemo(() => {
+    const pts: Array<[number, number, number]> = [];
+    for (let ix = -4; ix <= 4; ix++) {
+      for (let iz = -4; iz <= 4; iz++) {
+        const x = ix * 0.32;
+        const z = iz * 0.32;
+        const r = Math.hypot(x, z);
+        if (r > 0.42 && r < 1.52) {
+          pts.push([x, 0.34, z]);
+        }
+      }
+    }
+    return pts;
+  }, []);
+
   const sleepers = useMemo(
     () =>
       Array.from({ length: SLEEPER_COUNT }, (_, i) => {
         const a = (i / SLEEPER_COUNT) * Math.PI * 2;
         return {
-          pos: [Math.cos(a) * TRAIN_TRACK_RADIUS, 0.025, Math.sin(a) * TRAIN_TRACK_RADIUS] as [
+          pos: [Math.cos(a) * TRAIN_TRACK_RADIUS, 0.015, Math.sin(a) * TRAIN_TRACK_RADIUS] as [
             number,
             number,
             number,
@@ -229,22 +414,27 @@ export function GreatTreePlaza() {
 
   return (
     <group name="great-tree-plaza">
-      {/* Stone & Snow Pedestal for Great Tree */}
-      <mesh position={[0, 0.14, 0]} receiveShadow castShadow>
-        <cylinderGeometry args={[1.68, 1.9, 0.28, 32]} />
-        <meshStandardMaterial
-          map={stone.map}
-          normalMap={stone.normalMap}
-          roughnessMap={stone.roughnessMap}
-          roughness={0.88}
-        />
+      {/* Stepped LEGO Brick Pedestal for the Great Tree */}
+      <mesh position={[0, 0.1, 0]} material={darkGrayMat} receiveShadow castShadow>
+        <cylinderGeometry args={[1.88, 1.94, 0.2, 16]} />
       </mesh>
-      <mesh position={[0, 0.29, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <circleGeometry args={[1.64, 32]} />
-        <meshStandardMaterial map={snow.map} normalMap={snow.normalMap} roughness={0.86} />
+      <mesh position={[0, 0.26, 0]} material={lightGrayMat} receiveShadow castShadow>
+        <cylinderGeometry args={[1.68, 1.72, 0.14, 16]} />
       </mesh>
+      <mesh position={[0, 0.34, 0]} material={whiteMat} receiveShadow>
+        <cylinderGeometry args={[1.62, 1.64, LEGO_PLATE_H * 0.7, 16]} />
+      </mesh>
+      {pedestalStuds.map(([sx, sy, sz]) => (
+        <mesh
+          key={`pstud-${sx.toFixed(2)}-${sz.toFixed(2)}`}
+          position={[sx, sy + LEGO_STUD_H * 0.6, sz]}
+          material={whiteMat}
+        >
+          <cylinderGeometry args={[LEGO_STUD_R, LEGO_STUD_R, LEGO_STUD_H, 8]} />
+        </mesh>
+      ))}
 
-      {/* Botanical Hero Christmas Spruce */}
+      {/* LEGO Hero Christmas Tree */}
       <group
         onClick={(e) => {
           e.stopPropagation();
@@ -257,7 +447,7 @@ export function GreatTreePlaza() {
           document.body.style.cursor = 'auto';
         }}
       >
-        <HeroChristmasSpruce position={[0, 0.24, 0]} treeBurstActive={treeBurstActive} />
+        <HeroChristmasSpruce position={[0, 0.34, 0]} treeBurstActive={treeBurstActive} />
 
         <pointLight
           position={[0, 3.1, 0]}
@@ -268,55 +458,57 @@ export function GreatTreePlaza() {
         />
 
         <instancedMesh ref={sparkleRef} args={[undefined, undefined, 28]} visible={false}>
-          <octahedronGeometry args={[1, 0]} />
+          <boxGeometry args={[1, 1, 1]} />
           <meshBasicMaterial color={[2.5, 2.0, 0.7]} toneMapped={false} />
         </instancedMesh>
       </group>
 
-      {/* Wrapped Satin-Bow Presents Under the Tree Atop the Snow Pedestal */}
+      {/* Glossy LEGO Presents Under the Tree */}
       <RealisticGift
-        position={[-0.95, 0.29, 0.82]}
+        position={[-0.95, 0.36, 0.82]}
         rotation={[0, 0.4, 0]}
-        boxColor="#a11d2b"
-        ribbonColor="#f2c45a"
+        boxColor={LEGO_COLORS.red}
+        ribbonColor={LEGO_COLORS.yellow}
         scale={1.15}
       />
       <RealisticGift
-        position={[1.02, 0.29, 0.72]}
+        position={[1.02, 0.36, 0.72]}
         rotation={[0, -0.5, 0]}
-        boxColor="#1d6e46"
-        ribbonColor="#d93848"
+        boxColor={LEGO_COLORS.green}
+        ribbonColor={LEGO_COLORS.red}
         scale={1.2}
       />
       <RealisticGift
-        position={[0.28, 0.29, 1.18]}
+        position={[0.28, 0.36, 1.18]}
         rotation={[0, 0.2, 0]}
         size={[0.52, 0.28, 0.38]}
-        boxColor="#235789"
-        ribbonColor="#f2c45a"
+        boxColor={LEGO_COLORS.blue}
+        ribbonColor={LEGO_COLORS.yellow}
       />
       <RealisticGift
-        position={[-0.92, 0.29, -0.94]}
+        position={[-0.92, 0.36, -0.94]}
         rotation={[0, 1.1, 0]}
-        boxColor="#7a2548"
-        ribbonColor="#f2c45a"
+        boxColor={LEGO_COLORS.magenta}
+        ribbonColor={LEGO_COLORS.yellow}
       />
 
-      {/* Circular Wooden & Brass Miniature Railway */}
+      {/* LEGO Circular Railway Track & Brick-Built Holiday Express Train */}
       <group name="toy-train-track">
-        <mesh position={[0, 0.055, 0]} rotation={[Math.PI / 2, 0, 0]}>
-          <torusGeometry args={[TRAIN_TRACK_RADIUS - 0.14, 0.024, 6, 72]} />
-          <meshStandardMaterial color="#b99252" metalness={0.82} roughness={0.28} />
+        <mesh position={[0, 0.065, 0]} rotation={[Math.PI / 2, 0, 0]} material={darkGrayMat}>
+          <torusGeometry args={[TRAIN_TRACK_RADIUS - 0.14, 0.028, 6, 72]} />
         </mesh>
-        <mesh position={[0, 0.055, 0]} rotation={[Math.PI / 2, 0, 0]}>
-          <torusGeometry args={[TRAIN_TRACK_RADIUS + 0.14, 0.024, 6, 72]} />
-          <meshStandardMaterial color="#b99252" metalness={0.82} roughness={0.28} />
+        <mesh position={[0, 0.065, 0]} rotation={[Math.PI / 2, 0, 0]} material={darkGrayMat}>
+          <torusGeometry args={[TRAIN_TRACK_RADIUS + 0.14, 0.028, 6, 72]} />
         </mesh>
         {sleepers.map((s) => (
-          <mesh key={`sleeper-${s.rotY}`} position={s.pos} rotation={[0, s.rotY, 0]} receiveShadow>
-            <boxGeometry args={[0.48, 0.04, 0.11]} />
-            <meshStandardMaterial color="#4e301d" roughness={0.84} />
-          </mesh>
+          <mesh
+            key={`sleeper-${s.rotY}`}
+            position={s.pos}
+            rotation={[0, s.rotY, 0]}
+            geometry={sleeperGeo}
+            material={brownMat}
+            receiveShadow
+          />
         ))}
 
         <group
@@ -332,28 +524,28 @@ export function GreatTreePlaza() {
           }}
         >
           <group ref={locoRef}>
-            <SmoothedTrainCar model="trainLocomotive" />
+            <LegoTrainCar kind="locomotive" />
             <ChimneySmoke
-              position={[0, 0.65, 0.18]}
-              count={8}
+              position={[0, 0.72, 0.18]}
+              count={7}
               boosted={trainBoostActive}
-              spread={0.18}
-              riseHeight={1.2}
+              spread={0.14}
+              riseHeight={1.1}
             />
           </group>
           <group ref={tenderRef}>
-            <SmoothedTrainCar model="trainTender" />
+            <LegoTrainCar kind="tender" />
           </group>
           <group ref={wagon1Ref}>
-            <SmoothedTrainCar model="trainWagon" />
+            <LegoTrainCar kind="gifts" />
           </group>
           <group ref={wagon2Ref}>
-            <SmoothedTrainCar model="trainWagonLogs" />
+            <LegoTrainCar kind="logs" />
           </group>
         </group>
       </group>
 
-      {/* Real Photogrammetry Victorian Streetlamps & Wooden Bench */}
+      {/* LEGO Winter Village Streetlamps & Park Bench */}
       {PLAZA_LAMP_PLACEMENTS.map(([lx, lz, rot]) => (
         <VictorianStreetLamp
           key={`lamp-${lx}-${lz}`}
@@ -368,8 +560,8 @@ export function GreatTreePlaza() {
         rotation={[0, PLAZA_BENCH_POSE.rotY, 0]}
       />
 
-      {/* Organic PBR Hand-Rolled Snowmen Along the Dry Snow Shore of the Pond */}
-      <HandcraftedSnowman
+      {/* Brick-Built LEGO Snowmen */}
+      <LegoSnowman
         position={[
           primarySnowman.x,
           pondSnowmanY + Math.sin(snowmanHop * Math.PI) * 0.45,
@@ -382,7 +574,7 @@ export function GreatTreePlaza() {
           announceKey('toasts.snowmanWave');
         }}
       />
-      <HandcraftedSnowman
+      <LegoSnowman
         position={[
           secondarySnowman.x,
           getGroundHeight(secondarySnowman.x, secondarySnowman.z),
@@ -393,3 +585,5 @@ export function GreatTreePlaza() {
     </group>
   );
 }
+
+export { getLegoBrickGeometry };

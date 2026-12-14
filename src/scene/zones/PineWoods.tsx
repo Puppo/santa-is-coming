@@ -1,14 +1,23 @@
 import { useMemo } from 'react';
-import { useSnowPbr, useStonePbr } from '../../assets/pbrMaterials';
 import {
   BOULDER_PLACEMENTS,
   buildPineSprucePlacements,
   SNOWDRIFT_PLACEMENTS,
 } from '../collisionSystem';
+import {
+  getLegoBrickGeometry,
+  getLegoMaterial,
+  LEGO_BRICK_H,
+  LEGO_COLORS,
+  LEGO_PLATE_H,
+} from '../lego/legoKit';
 import { InstancedSpruceForest } from '../RealisticSpruce';
 import { getGroundHeight } from '../terrainMath';
 
-function SnowCappedBoulder({
+/**
+ * Stepped LEGO Rock Brick Cluster (Dark/Light Bluish Gray stacked bricks + white studded snow cap).
+ */
+function LegoBoulder({
   position,
   scale = 1,
   rotationY = 0,
@@ -17,40 +26,72 @@ function SnowCappedBoulder({
   scale?: number;
   rotationY?: number;
 }) {
-  const stone = useStonePbr(1.5);
-  const snow = useSnowPbr(1.5);
+  const darkGrayMat = useMemo(() => getLegoMaterial(LEGO_COLORS.darkBluishGray, 'plastic'), []);
+  const lightGrayMat = useMemo(() => getLegoMaterial(LEGO_COLORS.lightBluishGray, 'plastic'), []);
+  const whiteMat = useMemo(() => getLegoMaterial(LEGO_COLORS.white, 'plastic'), []);
+
+  const baseGeo = useMemo(() => getLegoBrickGeometry(3, 2, 3, true, 8), []);
+  const midGeo = useMemo(() => getLegoBrickGeometry(2, 2, 2, true, 8), []);
+  const capGeo = useMemo(() => getLegoBrickGeometry(2, 1, 2, true, 8), []);
+
+  const snappedRot = Math.round(rotationY / (Math.PI / 2)) * (Math.PI / 2);
 
   return (
-    <group
-      position={position}
-      rotation={[0, rotationY, 0]}
-      scale={[scale * 1.15, scale * 0.72, scale]}
-    >
-      <mesh position={[0, 0.28, 0]} castShadow receiveShadow>
-        <dodecahedronGeometry args={[0.55, 2]} />
-        <meshStandardMaterial
-          map={stone.map}
-          normalMap={stone.normalMap}
-          roughnessMap={stone.roughnessMap}
-          color="#8f97a3"
-          roughness={0.92}
-        />
-      </mesh>
-      <mesh position={[0, 0.44, 0]} scale={[0.92, 0.55, 0.92]} receiveShadow>
-        <dodecahedronGeometry args={[0.5, 2]} />
-        <meshStandardMaterial
-          map={snow.map}
-          normalMap={snow.normalMap}
-          roughness={0.86}
-          color="#eef5ff"
-        />
-      </mesh>
+    <group position={position} rotation={[0, snappedRot, 0]} scale={scale}>
+      <mesh
+        position={[0, 0, 0]}
+        geometry={baseGeo}
+        material={darkGrayMat}
+        castShadow
+        receiveShadow
+      />
+      <mesh
+        position={[0.12, LEGO_PLATE_H * 2, -0.1]}
+        geometry={midGeo}
+        material={lightGrayMat}
+        castShadow
+        receiveShadow
+      />
+      <mesh
+        position={[0.12, LEGO_PLATE_H * 4, -0.1]}
+        geometry={capGeo}
+        material={whiteMat}
+        castShadow
+        receiveShadow
+      />
+    </group>
+  );
+}
+
+/**
+ * Stepped White LEGO Plate Snowdrift with exposed studs.
+ */
+function LegoSnowdrift({
+  position,
+  scale = 1,
+}: {
+  position: [number, number, number];
+  scale?: number;
+}) {
+  const whiteMat = useMemo(() => getLegoMaterial(LEGO_COLORS.white, 'plastic'), []);
+  const baseGeo = useMemo(() => getLegoBrickGeometry(4, 1, 3, true, 8), []);
+  const topGeo = useMemo(() => getLegoBrickGeometry(2, 1, 2, true, 8), []);
+
+  return (
+    <group position={position} scale={scale}>
+      <mesh position={[0, 0, 0]} geometry={baseGeo} material={whiteMat} receiveShadow castShadow />
+      <mesh
+        position={[0.16, LEGO_PLATE_H, 0]}
+        geometry={topGeo}
+        material={whiteMat}
+        receiveShadow
+        castShadow
+      />
     </group>
   );
 }
 
 export function PineWoods() {
-  const snow = useSnowPbr(1.5);
   const spruces = useMemo(() => buildPineSprucePlacements(), []);
 
   return (
@@ -58,7 +99,7 @@ export function PineWoods() {
       <InstancedSpruceForest placements={spruces} />
 
       {BOULDER_PLACEMENTS.map(([x, z, sc], i) => (
-        <SnowCappedBoulder
+        <LegoBoulder
           key={`rock-${x}-${z}`}
           position={[x, getGroundHeight(x, z) - 0.04, z]}
           scale={sc}
@@ -66,23 +107,15 @@ export function PineWoods() {
         />
       ))}
 
-      {/* Natural Snowdrifts Beside Paths */}
       {SNOWDRIFT_PLACEMENTS.map(([sx, sz, sc]) => (
-        <mesh
+        <LegoSnowdrift
           key={`drift-${sx}-${sz}`}
-          position={[sx, getGroundHeight(sx, sz) - 0.08, sz]}
-          scale={[sc * 1.4, sc * 0.35, sc]}
-          receiveShadow
-        >
-          <sphereGeometry args={[0.75, 16, 12]} />
-          <meshStandardMaterial
-            map={snow.map}
-            normalMap={snow.normalMap}
-            roughness={0.86}
-            color="#eef5ff"
-          />
-        </mesh>
+          position={[sx, getGroundHeight(sx, sz) - 0.02, sz]}
+          scale={sc}
+        />
       ))}
     </group>
   );
 }
+
+export { LEGO_BRICK_H };

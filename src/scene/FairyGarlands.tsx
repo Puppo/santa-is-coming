@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { christmasAudioEngine } from '../audio/audioEngine';
 import { useVillage } from '../state/villageStore';
 import { PLAZA_LAMP_PLACEMENTS, SLEIGH_LAMP_PLACEMENTS } from './collisionSystem';
+import { getLegoRoundBrickGeometry, LEGO_COLORS } from './lego/legoKit';
 import { getGroundHeight } from './terrainMath';
 
 interface StrandDef {
@@ -47,11 +48,12 @@ export const FAIRY_GARLAND_STRANDS: StrandDef[] = [
   },
 ];
 
+// Official LEGO Trans-Color Fairy Light Palette
 const FESTIVE_PALETTE = [
-  new THREE.Color('#ffbe55'),
-  new THREE.Color('#ff5757'),
-  new THREE.Color('#57e389'),
-  new THREE.Color('#66b3ff'),
+  new THREE.Color('#ffd747'), // Trans-Yellow
+  new THREE.Color('#ff3b30'), // Trans-Red
+  new THREE.Color('#32d74b'), // Trans-Bright Green
+  new THREE.Color('#38a8ff'), // Trans-Light Blue
 ];
 
 const GRUMP_TINT = new THREE.Color('#47d147');
@@ -70,7 +72,7 @@ export function FairyGarlands() {
       mid.y -= strand.sag;
 
       const curve = new THREE.CatmullRomCurve3([start, mid, end]);
-      wires.push(new THREE.TubeGeometry(curve, 16, 0.02, 6, false));
+      wires.push(new THREE.TubeGeometry(curve, 16, 0.022, 6, false));
 
       for (let i = 1; i <= strand.bulbs; i++) {
         const t = i / (strand.bulbs + 1);
@@ -80,6 +82,9 @@ export function FairyGarlands() {
 
     return { bulbPositions: pts, wireGeometries: wires };
   }, []);
+
+  // Glowing LEGO 1x1 Round Studs hanging along the garland wire!
+  const bulbStudGeo = useMemo(() => getLegoRoundBrickGeometry(0.56, 1.0, true, 8), []);
 
   const meshRef = useRef<THREE.InstancedMesh>(null);
   const dummy = useMemo(() => new THREE.Object3D(), []);
@@ -112,7 +117,8 @@ export function FairyGarlands() {
         tmpColor.copy(baseColor).multiplyScalar(glow);
       }
 
-      dummy.position.copy(pos);
+      dummy.position.set(pos.x, pos.y - 0.04, pos.z);
+      dummy.rotation.set(Math.PI, 0, 0);
       const s = partyMode ? 1.0 + bands.bass * 0.32 : 1.0;
       dummy.scale.setScalar(s);
       dummy.updateMatrix();
@@ -128,11 +134,10 @@ export function FairyGarlands() {
     <group name="fairy-garlands">
       {wireGeometries.map((geo) => (
         <mesh key={geo.uuid} geometry={geo}>
-          <meshStandardMaterial color="#212832" roughness={0.8} />
+          <meshPhysicalMaterial color={LEGO_COLORS.black} roughness={0.28} clearcoat={0.4} />
         </mesh>
       ))}
-      <instancedMesh ref={meshRef} args={[undefined, undefined, bulbPositions.length]}>
-        <sphereGeometry args={[0.075, 10, 10]} />
+      <instancedMesh ref={meshRef} args={[bulbStudGeo, undefined, bulbPositions.length]}>
         <meshBasicMaterial toneMapped={false} />
       </instancedMesh>
     </group>

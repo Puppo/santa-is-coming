@@ -802,10 +802,18 @@ export class VillageCollisionWorld {
       return true;
     }
 
+    const self = this.agents.get(agentId);
     for (const other of this.agents.values()) {
       if (other.id === agentId) continue;
       if (other.priority > priority) {
-        if (Math.hypot(nextX - other.x, nextZ - other.z) < radius + other.radius + 0.24) {
+        if (Math.hypot(nextX - other.x, nextZ - other.z) < radius + other.radius + 0.28) {
+          return true;
+        }
+      } else if (other.priority === priority && self) {
+        // Prevent trailing same-priority elves from crowding into a stopped peer ahead of them
+        const curDist = Math.hypot(self.x - other.x, self.z - other.z);
+        const nextDist = Math.hypot(nextX - other.x, nextZ - other.z);
+        if (nextDist < curDist - 1e-4 && nextDist < radius + other.radius + 0.34) {
           return true;
         }
       }

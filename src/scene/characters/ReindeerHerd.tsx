@@ -1,12 +1,17 @@
 import { useFrame } from '@react-three/fiber';
-import { type RefObject, useEffect, useMemo, useRef, useState } from 'react';
+import { type RefObject, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { useAsyncGltf } from '../../assets/asyncAssets';
 import { enhanceHolidayGltf, smoothMeshNormalsInPlace } from '../../assets/enhanceMaterials';
-import { MODEL_PATHS } from '../../assets/modelRegistry';
 import { playSleighBells } from '../../audio/soundEffects';
 import { useVillage } from '../../state/villageStore';
+import {
+  buildCustomLegoBoxGeometry,
+  getLegoBrickGeometry,
+  getLegoMaterial,
+  getLegoRoundBrickGeometry,
+  LEGO_COLORS,
+} from '../lego/legoKit';
 import { BASE_ROT_Y, PAIR_LEAD_DISTANCES, type SleighFlightTrack } from '../sleighFlightPath';
 import { getGroundHeight } from '../terrainMath';
 
@@ -16,15 +21,15 @@ const REINDEER_MATERIAL_RULES: Array<{ match: string; roughness: number; metalne
   { match: '001', roughness: 0.54, metalness: 0.02 },
 ];
 
-const FALLBACK_LEGS: Array<{ x: number; z: number; phase: number }> = [
-  { x: -0.12, z: 0.3, phase: 0 },
-  { x: 0.12, z: 0.3, phase: Math.PI },
-  { x: -0.12, z: -0.28, phase: Math.PI },
-  { x: 0.12, z: -0.28, phase: 0 },
+const LEGO_LEGS: Array<{ x: number; z: number; phase: number }> = [
+  { x: -0.14, z: 0.3, phase: 0 },
+  { x: 0.14, z: 0.3, phase: Math.PI },
+  { x: -0.14, z: -0.28, phase: Math.PI },
+  { x: 0.14, z: -0.28, phase: 0 },
 ];
 
 const SIDE_X_OFFSETS = [-0.62, 0.62] as const;
-const TRACE_SIDE_X = [-0.45, 0.45] as const;
+const TRACE_SIDE_X = [-0.62, 0.62] as const;
 const UP_AXIS = new THREE.Vector3(0, 1, 0);
 
 interface ReindeerPairRuntimeState {
@@ -33,8 +38,7 @@ interface ReindeerPairRuntimeState {
 }
 
 /**
- * Prepares a single normalized reindeer template from the source glTF scene so
- * vertex-normal smoothing and skeleton binding run once instead of per instance.
+ * Preserved export for unit tests verifying glTF Stag.glb skeleton preparation.
  */
 export function prepareReindeerTemplate(sourceScene: THREE.Object3D): THREE.Object3D {
   sourceScene.updateMatrixWorld(true);
@@ -50,8 +54,7 @@ export function prepareReindeerTemplate(sourceScene: THREE.Object3D): THREE.Obje
 }
 
 /**
- * Instantiates an animated reindeer clone with UV-safe PBR materials and
- * frustum-culling disabled on skinned submeshes to avoid premature culling.
+ * Preserved export for unit tests verifying glTF Stag.glb instance material setup.
  */
 export function createReindeerInstance(template: THREE.Object3D): THREE.Object3D {
   const cloned = cloneSkinned(template);
@@ -82,118 +85,51 @@ export function createReindeerInstance(template: THREE.Object3D): THREE.Object3D
   return cloned;
 }
 
-interface RiggedReindeerModelProps {
-  template: THREE.Object3D;
-  animations: THREE.AnimationClip[];
+interface LegoReindeerModelProps {
   pairIndex: number;
   pairStatesRef: RefObject<ReindeerPairRuntimeState[]>;
   prancing: boolean;
   motionPaused: boolean;
   partyMode: boolean;
   delayPhase: number;
+  isRudolph: boolean;
 }
 
-function RiggedReindeerModel({
-  template,
-  animations,
+/**
+ * 100% Brick-Built LEGO Reindeer (Set #40499 / Creator 3-in-1 style!):
+ * - Studded Medium Nougat brick torso with tan chest plate & red saddle tile
+ * - Four articulated 1x1 brick legs with dark-brown hoof plates
+ * - Stepped brick neck & head with glossy black stud eyes & branching dark-brown LEGO antlers
+ * - Red harness collar with pearl-gold 1x1 stud bell & Rudolph's glowing trans-red 1x1 stud nose!
+ */
+function LegoReindeerBody({
   pairIndex,
   pairStatesRef,
   prancing,
   motionPaused,
   partyMode,
   delayPhase,
-}: RiggedReindeerModelProps) {
-  const clonedScene = useMemo(() => createReindeerInstance(template), [template]);
-  const mixer = useMemo(() => new THREE.AnimationMixer(clonedScene), [clonedScene]);
-  const activeActionRef = useRef<THREE.AnimationAction | null>(null);
-  const activeClipNameRef = useRef<string | null>(null);
-  const lastDesiredClipRef = useRef<string | null>(null);
-
-  useEffect(() => {
-    if (animations.length === 0) return undefined;
-    const idleName = delayPhase % 2 === 0 ? 'AnimalArmature|Idle' : 'AnimalArmature|Idle_2';
-    const initialClip =
-      THREE.AnimationClip.findByName(animations, idleName) ??
-      THREE.AnimationClip.findByName(animations, 'AnimalArmature|Idle') ??
-      animations[0];
-    if (!initialClip) return undefined;
-
-    const action = mixer.clipAction(initialClip);
-    action.reset().setEffectiveTimeScale(1).setEffectiveWeight(1).play();
-    action.time = (delayPhase * 0.4) % Math.max(0.1, initialClip.duration);
-    mixer.update(0);
-    clonedScene.updateMatrixWorld(true);
-
-    activeActionRef.current = action;
-    activeClipNameRef.current = initialClip.name;
-    lastDesiredClipRef.current = idleName;
-
-    return () => {
-      activeActionRef.current = null;
-      activeClipNameRef.current = null;
-      lastDesiredClipRef.current = null;
-      mixer.stopAllAction();
-      mixer.uncacheRoot(clonedScene);
-    };
-  }, [mixer, clonedScene, animations, delayPhase]);
-
-  useFrame((_, delta) => {
-    if (animations.length > 0) {
-      const pairState = pairStatesRef.current[pairIndex];
-      const desiredClip = pairState?.airborne
-        ? 'AnimalArmature|Gallop'
-        : prancing
-          ? 'AnimalArmature|Jump_toIdle'
-          : pairState?.trotting || partyMode
-            ? 'AnimalArmature|Walk'
-            : delayPhase % 2 === 0
-              ? 'AnimalArmature|Idle'
-              : 'AnimalArmature|Idle_2';
-
-      if (desiredClip !== lastDesiredClipRef.current) {
-        lastDesiredClipRef.current = desiredClip;
-        const nextClip =
-          THREE.AnimationClip.findByName(animations, desiredClip) ??
-          THREE.AnimationClip.findByName(animations, 'AnimalArmature|Idle') ??
-          animations[0];
-        if (nextClip && nextClip.name !== activeClipNameRef.current) {
-          const nextAction = mixer.clipAction(nextClip);
-          activeActionRef.current?.fadeOut(0.28);
-          nextAction.reset().setEffectiveTimeScale(1).setEffectiveWeight(1).fadeIn(0.28).play();
-          nextAction.time = (delayPhase * 0.35) % Math.max(0.1, nextClip.duration);
-          activeActionRef.current = nextAction;
-          activeClipNameRef.current = nextClip.name;
-        }
-      }
-    }
-
-    if (!motionPaused) {
-      mixer.update(Math.min(delta, 0.1));
-    }
-  });
-
-  return <primitive object={clonedScene} scale={0.34} />;
-}
-
-interface FallbackReindeerModelProps {
-  pairIndex: number;
-  pairStatesRef: RefObject<ReindeerPairRuntimeState[]>;
-  prancing: boolean;
-  motionPaused: boolean;
-  partyMode: boolean;
-  delayPhase: number;
-}
-
-function FallbackReindeerUnit({
-  pairIndex,
-  pairStatesRef,
-  prancing,
-  motionPaused,
-  partyMode,
-  delayPhase,
-}: FallbackReindeerModelProps) {
+  isRudolph,
+}: LegoReindeerModelProps) {
   const legRefs = useRef<Array<THREE.Group | null>>([]);
   const headRef = useRef<THREE.Group>(null);
+
+  const nougatMat = useMemo(() => getLegoMaterial(LEGO_COLORS.mediumNougat, 'plastic'), []);
+  const brownMat = useMemo(() => getLegoMaterial(LEGO_COLORS.reddishBrown, 'plastic'), []);
+  const darkBrownMat = useMemo(() => getLegoMaterial(LEGO_COLORS.darkBrown, 'plastic'), []);
+  const tanMat = useMemo(() => getLegoMaterial(LEGO_COLORS.tan, 'plastic'), []);
+  const redMat = useMemo(() => getLegoMaterial(LEGO_COLORS.red, 'plastic'), []);
+  const goldMat = useMemo(() => getLegoMaterial(LEGO_COLORS.pearlGold, 'metallic'), []);
+  const blackMat = useMemo(() => getLegoMaterial(LEGO_COLORS.black, 'plastic'), []);
+  const whiteMat = useMemo(() => getLegoMaterial(LEGO_COLORS.white, 'plastic'), []);
+
+  const bodyGeo = useMemo(() => buildCustomLegoBoxGeometry(0.4, 0.36, 0.72, true, 0.22), []);
+  const saddleGeo = useMemo(() => buildCustomLegoBoxGeometry(0.42, 0.07, 0.32, true, 0.2), []);
+  const neckGeo = useMemo(() => buildCustomLegoBoxGeometry(0.22, 0.34, 0.24, false, 0.2), []);
+  const headGeo = useMemo(() => buildCustomLegoBoxGeometry(0.24, 0.23, 0.32, true, 0.2), []);
+  const snoutGeo = useMemo(() => buildCustomLegoBoxGeometry(0.19, 0.15, 0.18, false, 0.18), []);
+  const bellGeo = useMemo(() => getLegoRoundBrickGeometry(0.36, 0.7, true, 10), []);
+  const rudolphNoseGeo = useMemo(() => getLegoRoundBrickGeometry(0.45, 0.8, true, 10), []);
 
   useFrame((state) => {
     if (motionPaused) return;
@@ -204,7 +140,7 @@ function FallbackReindeerUnit({
     const speed = airborne ? 12 : prancing ? 9 : trotting || partyMode ? 6.5 : 1.6;
     const swing = airborne ? 0.55 : prancing ? 0.42 : trotting || partyMode ? 0.28 : 0.04;
 
-    FALLBACK_LEGS.forEach((leg, i) => {
+    LEGO_LEGS.forEach((leg, i) => {
       const grp = legRefs.current[i];
       if (grp) {
         grp.rotation.x = Math.sin(t * speed + delayPhase + leg.phase) * swing;
@@ -217,96 +153,125 @@ function FallbackReindeerUnit({
   });
 
   return (
-    <group name="reindeer-fallback-body">
-      {/* Chestnut torso */}
-      <mesh position={[0, 0.8, 0.04]} rotation={[Math.PI / 2, 0, 0]} castShadow receiveShadow>
-        <capsuleGeometry args={[0.19, 0.54, 8, 12]} />
-        <meshStandardMaterial color="#795e3d" roughness={0.82} metalness={0.02} />
+    <group name="lego-reindeer-body" scale={0.85}>
+      {/* Studded Medium Nougat Brick Torso */}
+      <mesh
+        position={[0, 0.54, 0.02]}
+        geometry={bodyGeo}
+        material={nougatMat}
+        castShadow
+        receiveShadow
+      />
+
+      {/* Festive Red & Pearl Gold LEGO Saddle Plates */}
+      <mesh position={[0, 0.92, -0.02]} geometry={saddleGeo} material={goldMat} castShadow />
+      <mesh position={[0, 0.98, -0.02]} material={redMat} castShadow>
+        <boxGeometry args={[0.38, 0.06, 0.26]} />
       </mesh>
 
-      {/* Pale cream winter chest */}
-      <mesh position={[0, 0.82, 0.34]} scale={[0.88, 1.05, 0.92]} castShadow>
-        <sphereGeometry args={[0.2, 12, 10]} />
-        <meshStandardMaterial color="#a69985" roughness={0.85} metalness={0.02} />
+      {/* Tan LEGO Chest Plate */}
+      <mesh position={[0, 0.68, 0.37]} material={tanMat} castShadow>
+        <boxGeometry args={[0.3, 0.24, 0.12]} />
       </mesh>
 
-      {/* Short white tail */}
-      <mesh position={[0, 0.9, -0.44]} rotation={[-0.5, 0, 0]} castShadow>
-        <coneGeometry args={[0.055, 0.16, 8]} />
-        <meshStandardMaterial color="#a69985" roughness={0.85} metalness={0.02} />
+      {/* Short White LEGO Tail Plate */}
+      <mesh position={[0, 0.84, -0.39]} rotation={[-0.45, 0, 0]} material={whiteMat} castShadow>
+        <boxGeometry args={[0.12, 0.14, 0.09]} />
       </mesh>
 
-      {/* Neck, Head, Glossy Eyes & Branching Antlers */}
-      <group ref={headRef} position={[0, 0.96, 0.4]}>
-        <mesh position={[0, 0.14, 0.04]} rotation={[0.42, 0, 0]} castShadow>
-          <capsuleGeometry args={[0.11, 0.28, 6, 10]} />
-          <meshStandardMaterial color="#795e3d" roughness={0.82} metalness={0.02} />
-        </mesh>
-        <mesh position={[0, 0.28, 0.24]} scale={[0.88, 0.92, 1.24]} castShadow>
-          <sphereGeometry args={[0.13, 12, 10]} />
-          <meshStandardMaterial color="#795e3d" roughness={0.8} metalness={0.02} />
-        </mesh>
-        <mesh position={[0, 0.22, 0.42]} rotation={[1.36, 0, 0]} castShadow>
-          <capsuleGeometry args={[0.068, 0.12, 6, 8]} />
-          <meshStandardMaterial color="#4b3a25" roughness={0.45} metalness={0.02} />
-        </mesh>
+      {/* Red LEGO Collar & Pearl Gold 1x1 Stud Bell */}
+      <mesh position={[0, 0.84, 0.32]} rotation={[0.35, 0, 0]} material={redMat} castShadow>
+        <boxGeometry args={[0.28, 0.1, 0.28]} />
+      </mesh>
+      <mesh
+        position={[0, 0.72, 0.46]}
+        rotation={[Math.PI / 2, 0, 0]}
+        geometry={bellGeo}
+        material={goldMat}
+      />
 
+      {/* Articulated LEGO Brick Neck, Head, Stud Eyes & Branching Brick Antlers */}
+      <group ref={headRef} position={[0, 0.84, 0.3]}>
+        <mesh
+          position={[0, 0, 0]}
+          rotation={[0.22, 0, 0]}
+          geometry={neckGeo}
+          material={nougatMat}
+          castShadow
+        />
+        <mesh position={[0, 0.3, 0.14]} geometry={headGeo} material={nougatMat} castShadow />
+        <mesh position={[0, 0.3, 0.38]} geometry={snoutGeo} material={tanMat} castShadow />
+
+        {/* Nose (Black 1x1 Stud or Rudolph's Glowing Trans-Red 1x1 Stud!) */}
+        {isRudolph ? (
+          <group position={[0, 0.4, 0.49]}>
+            <mesh rotation={[Math.PI / 2, 0, 0]} geometry={rudolphNoseGeo}>
+              <meshBasicMaterial color={[3.6, 0.32, 0.32]} toneMapped={false} />
+            </mesh>
+            <mesh>
+              <sphereGeometry args={[0.16, 10, 10]} />
+              <meshBasicMaterial color="#ff3b3b" transparent opacity={0.22} depthWrite={false} />
+            </mesh>
+          </group>
+        ) : (
+          <mesh position={[0, 0.4, 0.49]} material={darkBrownMat}>
+            <boxGeometry args={[0.09, 0.08, 0.06]} />
+          </mesh>
+        )}
+
+        {/* Ears, Stud Eyes & Brick-Built Branching Antlers */}
         {[-1, 1].map((side) => (
           <group key={`head-side-${side}`}>
-            <mesh position={[side * 0.12, 0.34, 0.17]} rotation={[0.2, side * 0.3, side * -0.8]}>
-              <coneGeometry args={[0.04, 0.12, 6]} />
-              <meshStandardMaterial color="#795e3d" roughness={0.82} metalness={0.02} />
+            <mesh
+              position={[side * 0.16, 0.52, 0.08]}
+              rotation={[0, 0, side * -0.5]}
+              material={nougatMat}
+            >
+              <boxGeometry args={[0.06, 0.14, 0.08]} />
             </mesh>
-            <mesh position={[side * 0.095, 0.32, 0.32]}>
-              <sphereGeometry args={[0.022, 8, 8]} />
-              <meshStandardMaterial color="#141414" roughness={0.08} metalness={0.08} />
+            <mesh position={[side * 0.135, 0.44, 0.24]} material={blackMat}>
+              <boxGeometry args={[0.03, 0.055, 0.055]} />
             </mesh>
-            <group position={[side * 0.075, 0.38, 0.18]} rotation={[-0.25, 0, side * -0.28]}>
-              <mesh position={[0, 0.2, 0]} castShadow>
-                <cylinderGeometry args={[0.014, 0.024, 0.42, 6]} />
-                <meshStandardMaterial color="#2f281e" roughness={0.54} metalness={0.02} />
+            {/* Iconic Tan/Dark-Brown LEGO Brick Antlers */}
+            <group position={[side * 0.1, 0.56, 0.1]} rotation={[-0.18, 0, side * -0.26]}>
+              <mesh position={[0, 0.2, 0]} material={darkBrownMat} castShadow>
+                <boxGeometry args={[0.048, 0.42, 0.048]} />
               </mesh>
               <mesh
-                position={[side * 0.05, 0.22, 0.08]}
-                rotation={[0.6, 0, side * -0.5]}
+                position={[side * 0.07, 0.22, 0.08]}
+                rotation={[0.5, 0, side * -0.45]}
+                material={darkBrownMat}
                 castShadow
               >
-                <cylinderGeometry args={[0.01, 0.016, 0.22, 6]} />
-                <meshStandardMaterial color="#2f281e" roughness={0.54} metalness={0.02} />
+                <boxGeometry args={[0.04, 0.22, 0.04]} />
               </mesh>
               <mesh
-                position={[side * -0.02, 0.36, -0.05]}
-                rotation={[-0.5, 0, side * -0.45]}
+                position={[side * -0.02, 0.34, -0.06]}
+                rotation={[-0.45, 0, side * -0.38]}
+                material={darkBrownMat}
                 castShadow
               >
-                <cylinderGeometry args={[0.009, 0.014, 0.2, 6]} />
-                <meshStandardMaterial color="#2f281e" roughness={0.54} metalness={0.02} />
+                <boxGeometry args={[0.038, 0.2, 0.038]} />
               </mesh>
             </group>
           </group>
         ))}
       </group>
 
-      {/* Four articulated legs */}
-      {FALLBACK_LEGS.map((leg, idx) => (
+      {/* Four Articulated LEGO 1x1 Brick Legs with Dark Brown Hoof Plates */}
+      {LEGO_LEGS.map((leg, idx) => (
         <group
           key={`leg-${leg.x}-${leg.z}`}
           ref={(el) => {
             legRefs.current[idx] = el;
           }}
-          position={[leg.x, 0.68, leg.z]}
+          position={[leg.x, 0.56, leg.z]}
         >
-          <mesh position={[0, -0.16, 0]} castShadow>
-            <cylinderGeometry args={[0.055, 0.042, 0.34, 8]} />
-            <meshStandardMaterial color="#795e3d" roughness={0.82} metalness={0.02} />
+          <mesh position={[0, -0.24, 0]} material={brownMat} castShadow>
+            <boxGeometry args={[0.12, 0.46, 0.12]} />
           </mesh>
-          <mesh position={[0, -0.44, 0]} castShadow>
-            <cylinderGeometry args={[0.036, 0.028, 0.32, 8]} />
-            <meshStandardMaterial color="#8c704e" roughness={0.82} metalness={0.02} />
-          </mesh>
-          <mesh position={[0, -0.62, 0.01]} castShadow>
-            <cylinderGeometry args={[0.034, 0.04, 0.08, 8]} />
-            <meshStandardMaterial color="#3b2d1c" roughness={0.44} metalness={0.02} />
+          <mesh position={[0, -0.5, 0.01]} material={darkBrownMat} castShadow>
+            <boxGeometry args={[0.13, 0.1, 0.14]} />
           </mesh>
         </group>
       ))}
@@ -315,8 +280,6 @@ function FallbackReindeerUnit({
 }
 
 interface ReindeerUnitProps {
-  preparedTemplate: THREE.Object3D | null;
-  animations: THREE.AnimationClip[];
   sideRef: (el: THREE.Group | null) => void;
   sideX: number;
   pairIndex: number;
@@ -329,8 +292,6 @@ interface ReindeerUnitProps {
 }
 
 function ReindeerUnit({
-  preparedTemplate,
-  animations,
   sideRef,
   sideX,
   pairIndex,
@@ -383,51 +344,15 @@ function ReindeerUnit({
       }}
     >
       <group ref={animRootRef}>
-        {preparedTemplate ? (
-          <RiggedReindeerModel
-            template={preparedTemplate}
-            animations={animations}
-            pairIndex={pairIndex}
-            pairStatesRef={pairStatesRef}
-            prancing={prancing}
-            motionPaused={motionPaused}
-            partyMode={partyMode}
-            delayPhase={delayPhase}
-          />
-        ) : (
-          <FallbackReindeerUnit
-            pairIndex={pairIndex}
-            pairStatesRef={pairStatesRef}
-            prancing={prancing}
-            motionPaused={motionPaused}
-            partyMode={partyMode}
-            delayPhase={delayPhase}
-          />
-        )}
-
-        {/* Stitched Leather Harness Collar & Brass Jingle Bell */}
-        <mesh position={[0, 0.74, 0.36]} rotation={[0.52, 0, 0]} castShadow>
-          <torusGeometry args={[0.16, 0.032, 10, 22]} />
-          <meshStandardMaterial color="#8f1824" roughness={0.5} />
-        </mesh>
-        <mesh position={[0, 0.62, 0.48]}>
-          <sphereGeometry args={[0.048, 12, 12]} />
-          <meshStandardMaterial color="#f5c451" metalness={0.88} roughness={0.2} />
-        </mesh>
-
-        {/* Rudolph's Glowing Ruby Nose */}
-        {isRudolph && (
-          <group position={[0, 1.13, 0.96]}>
-            <mesh>
-              <sphereGeometry args={[0.072, 14, 14]} />
-              <meshBasicMaterial color={[3.6, 0.35, 0.35]} toneMapped={false} />
-            </mesh>
-            <mesh>
-              <sphereGeometry args={[0.16, 10, 10]} />
-              <meshBasicMaterial color="#ff3b3b" transparent opacity={0.22} depthWrite={false} />
-            </mesh>
-          </group>
-        )}
+        <LegoReindeerBody
+          pairIndex={pairIndex}
+          pairStatesRef={pairStatesRef}
+          prancing={prancing}
+          motionPaused={motionPaused}
+          partyMode={partyMode}
+          delayPhase={delayPhase}
+          isRudolph={isRudolph}
+        />
       </group>
     </group>
   );
@@ -446,7 +371,6 @@ export function ReindeerHerd({
   flightTrack,
   sleighRigRef,
 }: ReindeerHerdProps) {
-  const gltf = useAsyncGltf(MODEL_PATHS.stagRigged);
   const { motionPaused, partyMode, announceKey } = useVillage();
 
   const pairGroupRefs = useRef<Array<THREE.Group | null>>([]);
@@ -455,6 +379,8 @@ export function ReindeerHerd({
   const pairStatesRef = useRef<ReindeerPairRuntimeState[]>(
     PAIR_LEAD_DISTANCES.map(() => ({ airborne: false, trotting: false })),
   );
+
+  const traceMat = useMemo(() => getLegoMaterial(LEGO_COLORS.pearlGold, 'metallic'), []);
 
   const tmpSleighPos = useMemo(() => new THREE.Vector3(), []);
   const tmpSleighQuat = useMemo(() => new THREE.Quaternion(), []);
@@ -480,11 +406,6 @@ export function ReindeerHerd({
     });
   }, [flightTrack]);
 
-  const preparedTemplate = useMemo(
-    () => (gltf ? prepareReindeerTemplate(gltf.scene) : null),
-    [gltf],
-  );
-
   useFrame(() => {
     const progress = sleighFlightActive ? flightProgressRef.current : 0;
 
@@ -493,7 +414,7 @@ export function ReindeerHerd({
 
     TRACE_SIDE_X.forEach((traceX, traceSideIdx) => {
       anchorPoints[traceSideIdx][0]
-        .set(traceX, 0.56, 1.18)
+        .set(traceX * 0.84, 0.62, 1.05)
         .applyQuaternion(tmpSleighQuat)
         .add(tmpSleighPos);
     });
@@ -528,7 +449,7 @@ export function ReindeerHerd({
 
       TRACE_SIDE_X.forEach((traceX, traceSideIdx) => {
         anchorPoints[traceSideIdx][pairIdx + 1]
-          .set(traceX, 0.56 + pairLift, 0.15)
+          .set(traceX, 0.72 + pairLift, 0.36)
           .applyQuaternion(pairGroup.quaternion)
           .add(pairGroup.position);
       });
@@ -559,7 +480,7 @@ export function ReindeerHerd({
 
   return (
     <group name="reindeer-herd">
-      {/* Segmented flexible leather traces linking sleigh bow through each reindeer pair */}
+      {/* Pearl Gold LEGO Bar Harness Traces linking sleigh bow through each reindeer pair */}
       {TRACE_SIDE_X.map((traceX, traceSideIdx) =>
         [0, 1, 2].map((segIdx) => (
           <mesh
@@ -567,9 +488,9 @@ export function ReindeerHerd({
             ref={(el) => {
               traceRefs.current[traceSideIdx * 3 + segIdx] = el;
             }}
+            material={traceMat}
           >
-            <cylinderGeometry args={[0.017, 0.017, 1, 6]} />
-            <meshStandardMaterial color="#583018" roughness={0.72} />
+            <cylinderGeometry args={[0.02, 0.02, 1, 6]} />
           </mesh>
         )),
       )}
@@ -589,8 +510,6 @@ export function ReindeerHerd({
               return (
                 <ReindeerUnit
                   key={`reindeer-${leadDist}-${sideX}`}
-                  preparedTemplate={preparedTemplate}
-                  animations={gltf?.animations ?? []}
                   sideRef={(el) => {
                     reindeerSideRefs.current[unitIndex] = el;
                   }}
@@ -611,3 +530,5 @@ export function ReindeerHerd({
     </group>
   );
 }
+
+export { getLegoBrickGeometry };

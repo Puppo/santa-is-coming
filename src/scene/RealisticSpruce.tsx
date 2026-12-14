@@ -2,132 +2,142 @@ import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { useFirFoliagePbr, useSnowPbr } from '../assets/pbrMaterials';
 import { christmasAudioEngine } from '../audio/audioEngine';
 import { useVillage } from '../state/villageStore';
+import {
+  getLegoMaterial,
+  getLegoRoundBrickGeometry,
+  LEGO_COLORS,
+  LEGO_PLATE_H,
+  LEGO_SEAM_GAP,
+  LEGO_STUD_H,
+  LEGO_STUD_PITCH,
+  LEGO_STUD_R,
+  normalizeForMerge,
+} from './lego/legoKit';
 
-interface UvSlice {
-  uMin: number;
-  uMax: number;
-  vMin: number;
-  vMax: number;
-}
-
-// Verified exact botanical frond rectangles inside Poly Haven fir_twig_diff / fir_twig_alpha
-const FROND_SLICES: UvSlice[] = [
-  { uMin: 0.29, uMax: 0.64, vMin: 0.21, vMax: 0.61 }, // Lush lower-left frond
-  { uMin: 0.63, uMax: 0.97, vMin: 0.16, vMax: 0.55 }, // Lower-right frond
-  { uMin: 0.64, uMax: 0.96, vMin: 0.62, vMax: 0.96 }, // Upper-right frond
-];
-
-/** Builds a curved, drooping 3D fir bough card whose stem originates at local z = 0. */
-function buildBoughCardGeometry(
-  length: number,
-  width: number,
-  slice: UvSlice,
-  droop: number,
-): THREE.BufferGeometry {
-  const geo = new THREE.PlaneGeometry(width, length, 3, 4);
-  // Rotate so length goes along +Z (from 0 to +length) and width spans X
-  geo.rotateX(-Math.PI / 2);
-  geo.translate(0, 0, length * 0.5);
-
-  const pos = geo.attributes.position;
-  const uv = geo.attributes.uv;
-
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const z = pos.getZ(i);
-    const t = Math.max(0, Math.min(1, z / length));
-    const lat = Math.abs(x) / (width * 0.5);
-
-    // Parabolic natural bough arch + slight upward needle cup along edges
-    const yOffset = -droop * (t * t) + lat * 0.06 * length + Math.sin(t * Math.PI) * 0.08 * length;
-    pos.setY(i, yOffset);
-
-    // Original PlaneGeometry uv.y goes 0 (near z=0) -> 1 (at z=length)
-    const uOrig = uv.getX(i);
-    const vOrig = uv.getY(i);
-    uv.setXY(
-      i,
-      THREE.MathUtils.lerp(slice.uMin, slice.uMax, uOrig),
-      THREE.MathUtils.lerp(slice.vMin, slice.vMax, vOrig),
-    );
-  }
-
-  geo.computeVertexNormals();
-  return geo;
-}
-
-interface SpruceGeometries {
+interface LegoTreeGeometries {
   trunkGeo: THREE.BufferGeometry;
   foliageGeo: THREE.BufferGeometry;
   snowGeo: THREE.BufferGeometry;
 }
 
-function buildSprucePrototype(
+/**
+ * Helper: pushes a LEGO plate box (with optional corner/grid studs) into a parts array.
+ */
+function addLegoPlateWithStuds(
+  parts: THREE.BufferGeometry[],
+  x: number,
+  y: number,
+  z: number,
+  w: number,
+  h: number,
+  d: number,
+  withStuds: boolean,
+  studPitch = LEGO_STUD_PITCH,
+) {
+  const box = new THREE.BoxGeometry(
+    Math.max(0.06, w - LEGO_SEAM_GAP),
+    Math.max(0.05, h - LEGO_SEAM_GAP * 0.35),
+    Math.max(0.06, d - LEGO_SEAM_GAP),
+  );
+  box.translate(x, y + h * 0.5, z);
+  parts.push(normalizeForMerge(box));
+  box.dispose();
+
+  if (withStuds) {
+    const nx = Math.max(1, Math.round(w / studPitch));
+    const nz = Math.max(1, Math.round(d / studPitch));
+    const startX = x - (nx - 1) * studPitch * 0.5;
+    const startZ = z - (nz - 1) * studPitch * 0.5;
+    const baseStud = new THREE.CylinderGeometry(LEGO_STUD_R * 0.96, LEGO_STUD_R, LEGO_STUD_H, 8);
+    const normStud = normalizeForMerge(baseStud);
+    baseStud.dispose();
+
+    for (let ix = 0; ix < nx; ix++) {
+      for (let iz = 0; iz < nz; iz++) {
+        // Place studs on perimeter of large plates so interior hidden studs don't waste triangles
+        if (nx > 3 && nz > 3 && ix > 0 && ix < nx - 1 && iz > 0 && iz < nz - 1) continue;
+        const s = normStud.clone();
+        s.translate(
+          startX + ix * studPitch,
+          y + h + LEGO_STUD_H * 0.5 - 0.002,
+          startZ + iz * studPitch,
+        );
+        parts.push(s);
+      }
+    }
+    normStud.dispose();
+  }
+}
+
+/**
+ * Builds an authentic LEGO Winter Village stacked-plate evergreen tree:
+ * - Brown 2x2 brick trunk
+ * - Alternating rotated cross-shaped & square green LEGO plate tiers with exposed studs
+ * - White studded LEGO snow plates capping the bough tips
+ */
+function buildLegoSprucePrototype(
   height: number,
   baseRadius: number,
   tiers: number,
-  boughsPerTierBase: number,
-): SpruceGeometries {
-  const trunk = new THREE.CylinderGeometry(baseRadius * 0.05, baseRadius * 0.14, height * 0.88, 8);
-  trunk.translate(0, height * 0.44, 0);
-
-  const boughParts: THREE.BufferGeometry[] = [];
+): LegoTreeGeometries {
+  const trunkParts: THREE.BufferGeometry[] = [];
+  const foliageParts: THREE.BufferGeometry[] = [];
   const snowParts: THREE.BufferGeometry[] = [];
+
+  // Stacked 2x2 brown trunk bricks
+  const trunkW = Math.max(0.32, baseRadius * 0.32);
+  const trunkH = height * 0.24;
+  addLegoPlateWithStuds(trunkParts, 0, 0, 0, trunkW, trunkH, trunkW, false);
+
+  const usableH = height - trunkH;
+  const tierStep = usableH / tiers;
 
   for (let tier = 0; tier < tiers; tier++) {
     const frac = tier / Math.max(1, tiers - 1);
-    const tierY = height * (0.18 + frac * 0.76);
-    const boughLen = baseRadius * (1.05 - frac * 0.74);
-    const boughWidth = boughLen * 0.88;
-    const count = Math.max(4, Math.round(boughsPerTierBase * (1 - frac * 0.48)));
-    const pitchDown = 0.28 + (1 - frac) * 0.22;
+    const y = trunkH + tier * tierStep;
+    const span = Math.max(LEGO_STUD_PITCH, baseRadius * 2 * (1 - frac * 0.86));
+    const armWidth = Math.max(LEGO_STUD_PITCH, span * 0.52);
+    const plateH = Math.max(LEGO_PLATE_H * 1.3, tierStep * 0.96);
 
-    for (let b = 0; b < count; b++) {
-      const yaw = (b / count) * Math.PI * 2 + tier * 0.65;
-      const slice = FROND_SLICES[(tier + b) % FROND_SLICES.length];
-      const card = buildBoughCardGeometry(boughLen, boughWidth, slice, boughLen * 0.24);
-      card.rotateX(pitchDown);
-      card.rotateZ(((b % 3) - 1) * 0.12);
-      card.rotateY(yaw);
-      card.translate(0, tierY, 0);
-      boughParts.push(card);
+    // Classic LEGO cross-plate silhouette (two perpendicular overlapping plates)
+    addLegoPlateWithStuds(foliageParts, 0, y, 0, span, plateH, armWidth, true);
+    addLegoPlateWithStuds(foliageParts, 0, y, 0, armWidth, plateH, span, true);
 
-      // Soft snow cushion resting atop lower & middle boughs
-      if (tier % 2 === 0 || frac < 0.65) {
-        const snowPatch = new THREE.SphereGeometry(boughLen * 0.22, 6, 5);
-        snowPatch.scale(1.0, 0.28, 1.65);
-        snowPatch.rotateX(pitchDown * 0.75);
-        snowPatch.rotateY(yaw);
-        const rOff = boughLen * 0.45;
-        snowPatch.translate(Math.sin(yaw) * rOff, tierY - boughLen * 0.08, Math.cos(yaw) * rOff);
-        snowParts.push(snowPatch);
-      }
+    // Add white LEGO snow plates resting on alternating bough tips
+    if (tier < tiers - 1 && tier % 2 === 0) {
+      const snowLen = Math.max(LEGO_STUD_PITCH, span * 0.28);
+      const snowW = Math.max(LEGO_STUD_PITCH, armWidth * 0.65);
+      const tipOff = span * 0.5 - snowLen * 0.45;
+      addLegoPlateWithStuds(snowParts, tipOff, y + plateH, 0, snowLen, LEGO_PLATE_H, snowW, true);
+      addLegoPlateWithStuds(snowParts, -tipOff, y + plateH, 0, snowLen, LEGO_PLATE_H, snowW, true);
+      addLegoPlateWithStuds(snowParts, 0, y + plateH, tipOff, snowW, LEGO_PLATE_H, snowLen, true);
+      addLegoPlateWithStuds(snowParts, 0, y + plateH, -tipOff, snowW, LEGO_PLATE_H, snowLen, true);
     }
   }
 
-  // Crown tip tuft
-  for (let i = 0; i < 3; i++) {
-    const tip = buildBoughCardGeometry(
-      baseRadius * 0.34,
-      baseRadius * 0.28,
-      FROND_SLICES[i % 3],
-      0.04,
-    );
-    tip.rotateX(-1.12);
-    tip.rotateY((i / 3) * Math.PI * 2);
-    tip.translate(0, height * 0.86, 0);
-    boughParts.push(tip);
-  }
+  // Top 1x1 green cone / stud crown
+  const topY = trunkH + tiers * tierStep;
+  addLegoPlateWithStuds(
+    foliageParts,
+    0,
+    topY,
+    0,
+    LEGO_STUD_PITCH,
+    LEGO_PLATE_H * 2,
+    LEGO_STUD_PITCH,
+    true,
+  );
 
-  const foliageGeo = mergeGeometries(boughParts, false);
+  const trunkGeo = mergeGeometries(trunkParts, false);
+  const foliageGeo = mergeGeometries(foliageParts, false);
   const snowGeo = mergeGeometries(snowParts, false);
-  for (const g of boughParts) g.dispose();
+  for (const g of trunkParts) g.dispose();
+  for (const g of foliageParts) g.dispose();
   for (const g of snowParts) g.dispose();
 
-  return { trunkGeo: trunk, foliageGeo, snowGeo };
+  return { trunkGeo, foliageGeo, snowGeo };
 }
 
 export interface SprucePlacement {
@@ -137,23 +147,14 @@ export interface SprucePlacement {
 }
 
 export function InstancedSpruceForest({ placements }: { placements: SprucePlacement[] }) {
-  const fir = useFirFoliagePbr();
-  const snow = useSnowPbr(2);
-
   const { trunkGeo, foliageGeo, snowGeo } = useMemo(
-    () => buildSprucePrototype(3.4, 1.32, 7, 7),
+    () => buildLegoSprucePrototype(3.35, 1.28, 8),
     [],
   );
 
-  const depthMat = useMemo(
-    () =>
-      new THREE.MeshDepthMaterial({
-        depthPacking: THREE.RGBADepthPacking,
-        alphaMap: fir.twigAlphaMap,
-        alphaTest: 0.36,
-      }),
-    [fir.twigAlphaMap],
-  );
+  const trunkMat = useMemo(() => getLegoMaterial(LEGO_COLORS.reddishBrown, 'plastic'), []);
+  const foliageMat = useMemo(() => getLegoMaterial(LEGO_COLORS.darkGreen, 'plastic'), []);
+  const snowMat = useMemo(() => getLegoMaterial(LEGO_COLORS.white, 'plastic'), []);
 
   const trunkRef = useRef<THREE.InstancedMesh>(null);
   const foliageRef = useRef<THREE.InstancedMesh>(null);
@@ -163,7 +164,9 @@ export function InstancedSpruceForest({ placements }: { placements: SprucePlacem
     const dummy = new THREE.Object3D();
     placements.forEach((p, idx) => {
       dummy.position.set(...p.pos);
-      dummy.rotation.set(0, p.rotY, 0);
+      // Snap rotation to 45°/90° increments for crisp LEGO alignment
+      const snappedRot = Math.round(p.rotY / (Math.PI / 4)) * (Math.PI / 4);
+      dummy.rotation.set(0, snappedRot, 0);
       dummy.scale.set(p.scale, p.scale * (0.94 + (idx % 3) * 0.06), p.scale);
       dummy.updateMatrix();
       trunkRef.current?.setMatrixAt(idx, dummy.matrix);
@@ -179,49 +182,27 @@ export function InstancedSpruceForest({ placements }: { placements: SprucePlacem
     <group name="realistic-spruce-forest">
       <instancedMesh
         ref={trunkRef}
-        args={[trunkGeo, undefined, placements.length]}
+        args={[trunkGeo, trunkMat, placements.length]}
         castShadow
         receiveShadow
-      >
-        <meshStandardMaterial map={fir.barkMap} normalMap={fir.barkNormalMap} roughness={0.92} />
-      </instancedMesh>
-
+      />
       <instancedMesh
         ref={foliageRef}
-        args={[foliageGeo, undefined, placements.length]}
+        args={[foliageGeo, foliageMat, placements.length]}
         castShadow
         receiveShadow
-        customDepthMaterial={depthMat}
-      >
-        <meshStandardMaterial
-          map={fir.twigMap}
-          alphaMap={fir.twigAlphaMap}
-          normalMap={fir.twigNormalMap}
-          alphaTest={0.36}
-          side={THREE.DoubleSide}
-          roughness={0.78}
-          color="#d5e5d8"
-        />
-      </instancedMesh>
-
+      />
       <instancedMesh
         ref={snowRef}
-        args={[snowGeo, undefined, placements.length]}
+        args={[snowGeo, snowMat, placements.length]}
         castShadow
         receiveShadow
-      >
-        <meshStandardMaterial
-          map={snow.map}
-          normalMap={snow.normalMap}
-          roughness={0.86}
-          color="#eef5ff"
-        />
-      </instancedMesh>
+      />
     </group>
   );
 }
 
-const BAUBLE_COUNT = 38;
+const BAUBLE_COUNT = 42;
 const GARLAND_BULB_COUNT = 54;
 
 export function HeroChristmasSpruce({
@@ -232,35 +213,31 @@ export function HeroChristmasSpruce({
   treeBurstActive?: boolean;
 }) {
   const { motionPaused, partyMode } = useVillage();
-  const fir = useFirFoliagePbr();
-  const snow = useSnowPbr(2);
 
   const { trunkGeo, foliageGeo, snowGeo } = useMemo(
-    () => buildSprucePrototype(5.8, 2.05, 11, 9),
+    () => buildLegoSprucePrototype(5.65, 2.02, 12),
     [],
   );
 
-  const depthMat = useMemo(
-    () =>
-      new THREE.MeshDepthMaterial({
-        depthPacking: THREE.RGBADepthPacking,
-        alphaMap: fir.twigAlphaMap,
-        alphaTest: 0.36,
-      }),
-    [fir.twigAlphaMap],
-  );
+  const trunkMat = useMemo(() => getLegoMaterial(LEGO_COLORS.reddishBrown, 'plastic'), []);
+  const foliageMat = useMemo(() => getLegoMaterial(LEGO_COLORS.green, 'plastic'), []);
+  const snowMat = useMemo(() => getLegoMaterial(LEGO_COLORS.white, 'plastic'), []);
+  const goldMat = useMemo(() => getLegoMaterial(LEGO_COLORS.pearlGold, 'metallic'), []);
+  const baubleGeo = useMemo(() => getLegoRoundBrickGeometry(0.55, 0.7, true, 10), []);
+  const bulbStudGeo = useMemo(() => getLegoRoundBrickGeometry(0.42, 0.75, true, 8), []);
 
   const baubles = useMemo(
     () =>
       Array.from({ length: BAUBLE_COUNT }, (_, i) => {
         const t = i / BAUBLE_COUNT;
         const angle = t * Math.PI * 10.5;
-        const y = 1.05 + t * 4.15;
-        const r = 1.65 * (1 - t * 0.78);
+        const y = 1.25 + t * 3.95;
+        const r = 1.62 * (1 - t * 0.76);
         return {
           pos: [Math.cos(angle) * r, y, Math.sin(angle) * r] as [number, number, number],
-          color: ['#c92434', '#f4c04e', '#1c7c54', '#2e78c7'][i % 4],
-          size: 0.085 + (i % 3) * 0.015,
+          color: [LEGO_COLORS.red, LEGO_COLORS.yellow, LEGO_COLORS.blue, LEGO_COLORS.magenta][
+            i % 4
+          ],
         };
       }),
     [],
@@ -271,12 +248,12 @@ export function HeroChristmasSpruce({
     for (let i = 0; i < GARLAND_BULB_COUNT; i++) {
       const t = i / (GARLAND_BULB_COUNT - 1);
       const a = t * Math.PI * 12;
-      const r = 1.72 * (1 - t * 0.8);
-      pts.push(new THREE.Vector3(Math.cos(a) * r, 0.95 + t * 4.45, Math.sin(a) * r));
+      const r = 1.68 * (1 - t * 0.78);
+      pts.push(new THREE.Vector3(Math.cos(a) * r, 1.15 + t * 4.2, Math.sin(a) * r));
     }
     const curve = new THREE.CatmullRomCurve3(pts);
     return {
-      wireGeo: new THREE.TubeGeometry(curve, 120, 0.014, 5, false),
+      wireGeo: new THREE.TubeGeometry(curve, 96, 0.015, 5, false),
       bulbs: pts,
     };
   }, []);
@@ -301,12 +278,13 @@ export function HeroChristmasSpruce({
     if (bulbInst) {
       garlandSpiral.bulbs.forEach((p, idx) => {
         dummy.position.copy(p);
+        dummy.rotation.set(Math.PI / 2, idx * 0.5, 0);
         const s = partyMode ? 1 + bands.mid * 0.35 : 1;
         dummy.scale.setScalar(s);
         dummy.updateMatrix();
         bulbInst.setMatrixAt(idx, dummy.matrix);
 
-        const baseHex = ['#ffd27d', '#ff7066', '#ffe7a6', '#7ad7ff'][idx % 4];
+        const baseHex = ['#ffd747', '#ff3b30', '#ffe780', '#38a8ff'][idx % 4];
         tmpColor.set(baseHex);
         const glow = treeBurstActive
           ? 2.6
@@ -325,61 +303,44 @@ export function HeroChristmasSpruce({
 
   return (
     <group name="hero-christmas-spruce" position={position}>
-      <mesh geometry={trunkGeo} castShadow receiveShadow>
-        <meshStandardMaterial map={fir.barkMap} normalMap={fir.barkNormalMap} roughness={0.92} />
-      </mesh>
-      <mesh geometry={foliageGeo} castShadow receiveShadow customDepthMaterial={depthMat}>
-        <meshStandardMaterial
-          map={fir.twigMap}
-          alphaMap={fir.twigAlphaMap}
-          normalMap={fir.twigNormalMap}
-          alphaTest={0.36}
-          side={THREE.DoubleSide}
-          roughness={0.74}
-          color="#d9ebdc"
-        />
-      </mesh>
-      <mesh geometry={snowGeo} castShadow receiveShadow>
-        <meshStandardMaterial
-          map={snow.map}
-          normalMap={snow.normalMap}
-          roughness={0.85}
-          color="#eff5ff"
-        />
-      </mesh>
+      <mesh geometry={trunkGeo} material={trunkMat} castShadow receiveShadow />
+      <mesh geometry={foliageGeo} material={foliageMat} castShadow receiveShadow />
+      <mesh geometry={snowGeo} material={snowMat} castShadow receiveShadow />
 
-      {/* Reflective Glass & Brass Ornaments */}
+      {/* Glossy LEGO 1x1 Round Stud Ornaments */}
       {baubles.map((b) => (
-        <mesh key={`bauble-${b.pos[0]}-${b.pos[1]}-${b.pos[2]}`} position={b.pos} castShadow>
-          <sphereGeometry args={[b.size, 14, 14]} />
-          <meshPhysicalMaterial
-            color={b.color}
-            metalness={0.82}
-            roughness={0.14}
-            clearcoat={1}
-            clearcoatRoughness={0.08}
-          />
-        </mesh>
+        <mesh
+          key={`bauble-${b.pos[0].toFixed(2)}-${b.pos[1].toFixed(2)}-${b.pos[2].toFixed(2)}`}
+          position={b.pos}
+          geometry={baubleGeo}
+          material={getLegoMaterial(b.color, 'plastic')}
+          castShadow
+        />
       ))}
 
-      {/* Draped Filament Garland Wire & Bulbs */}
+      {/* LEGO Garland Wire & Glowing Trans-Color 1x1 Stud Bulbs */}
       <mesh geometry={garlandSpiral.wireGeo}>
-        <meshStandardMaterial color="#1f2a22" roughness={0.85} />
+        <meshPhysicalMaterial color={LEGO_COLORS.black} roughness={0.25} clearcoat={0.4} />
       </mesh>
-      <instancedMesh ref={bulbInstRef} args={[undefined, undefined, garlandSpiral.bulbs.length]}>
-        <sphereGeometry args={[0.048, 8, 8]} />
+      <instancedMesh ref={bulbInstRef} args={[bulbStudGeo, undefined, garlandSpiral.bulbs.length]}>
         <meshBasicMaterial toneMapped={false} />
       </instancedMesh>
 
-      {/* Sculpted Brass & Glowing Crystal Bethlehem Crown Star */}
-      <group ref={starRef} position={[0, 5.75, 0]}>
-        <mesh>
-          <octahedronGeometry args={[0.26, 0]} />
-          <meshBasicMaterial color={[2.8, 2.2, 0.85]} toneMapped={false} />
+      {/* Iconic Brick-Built LEGO Golden Bethlehem Star Topper */}
+      <group ref={starRef} position={[0, 6.02, 0]}>
+        <mesh material={goldMat} castShadow>
+          <cylinderGeometry args={[0.07, 0.07, 0.24, 8]} />
         </mesh>
-        <mesh rotation={[0, Math.PI / 4, Math.PI / 4]}>
-          <octahedronGeometry args={[0.21, 0]} />
-          <meshStandardMaterial color="#f5c451" metalness={0.9} roughness={0.18} />
+        <mesh position={[0, 0.22, 0]}>
+          <boxGeometry args={[0.38, 0.38, 0.12]} />
+          <meshBasicMaterial color={[2.8, 2.2, 0.75]} toneMapped={false} />
+        </mesh>
+        <mesh position={[0, 0.22, 0]} rotation={[0, 0, Math.PI / 4]}>
+          <boxGeometry args={[0.38, 0.38, 0.12]} />
+          <meshBasicMaterial color={[2.8, 2.2, 0.75]} toneMapped={false} />
+        </mesh>
+        <mesh position={[0, 0.22, 0]} material={goldMat}>
+          <boxGeometry args={[0.2, 0.2, 0.18]} />
         </mesh>
       </group>
     </group>

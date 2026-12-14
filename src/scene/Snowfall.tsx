@@ -2,82 +2,62 @@ import { useFrame } from '@react-three/fiber';
 import { useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useVillage } from '../state/villageStore';
+import { getLegoRoundBrickGeometry, LEGO_COLORS } from './lego/legoKit';
 
-function createSnowflakeSprite(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 64;
-  canvas.height = 64;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    const grad = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
-    grad.addColorStop(0, 'rgba(255, 255, 255, 1)');
-    grad.addColorStop(0.55, 'rgba(235, 246, 255, 0.72)');
-    grad.addColorStop(1, 'rgba(220, 238, 255, 0)');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 64, 64);
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.needsUpdate = true;
-  return tex;
-}
-
-export function Snowfall({ count = 1100 }: { count?: number }) {
+/**
+ * LEGO Snowfall: hundreds of tiny glossy white LEGO 1x1 round studs tumbling gently!
+ */
+export function Snowfall({ count = 420 }: { count?: number }) {
   const { motionPaused } = useVillage();
-  const pointsRef = useRef<THREE.Points>(null);
+  const instRef = useRef<THREE.InstancedMesh>(null);
+  const clampedCount = Math.min(count, 420);
 
-  const sprite = useMemo(() => createSnowflakeSprite(), []);
+  const studGeo = useMemo(() => getLegoRoundBrickGeometry(0.24, 0.55, true, 6), []);
+  const dummy = useMemo(() => new THREE.Object3D(), []);
 
-  const { geometry, speeds, phases } = useMemo(() => {
-    const positions = new Float32Array(count * 3);
-    const sp = new Float32Array(count);
-    const ph = new Float32Array(count);
-
-    for (let i = 0; i < count; i++) {
-      const r = Math.sqrt((i * 0.6180339) % 1) * 27;
+  const particles = useMemo(() => {
+    return Array.from({ length: clampedCount }, (_, i) => {
+      const r = Math.sqrt((i * 0.6180339) % 1) * 18.5;
       const a = (i * 2.399963) % (Math.PI * 2);
-      positions[i * 3] = Math.cos(a) * r;
-      positions[i * 3 + 1] = ((i * 7.13) % 21) + 0.3;
-      positions[i * 3 + 2] = Math.sin(a) * r;
-      sp[i] = 1.0 + (i % 9) * 0.19;
-      ph[i] = (i * 1.7) % (Math.PI * 2);
-    }
-
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    return { geometry: geo, speeds: sp, phases: ph };
-  }, [count]);
+      return {
+        x: Math.cos(a) * r,
+        y: ((i * 7.13) % 20) + 0.4,
+        z: Math.sin(a) * r,
+        speed: 1.0 + (i % 9) * 0.18,
+        phase: (i * 1.7) % (Math.PI * 2),
+        scale: 0.42 + (i % 4) * 0.08,
+      };
+    });
+  }, [clampedCount]);
 
   useFrame((state, delta) => {
-    if (motionPaused || !pointsRef.current) return;
-    const attr = pointsRef.current.geometry.attributes.position as THREE.BufferAttribute;
-    const arr = attr.array as Float32Array;
+    const inst = instRef.current;
+    if (!inst) return;
     const t = state.clock.elapsedTime;
-    const step = Math.min(delta, 0.05);
+    const step = motionPaused ? 0 : Math.min(delta, 0.05);
 
-    for (let i = 0; i < count; i++) {
-      const idx = i * 3;
-      arr[idx + 1] -= speeds[i] * step;
-      arr[idx] += Math.sin(t * 0.75 + phases[i]) * 0.25 * step;
-      arr[idx + 2] += Math.cos(t * 0.6 + phases[i]) * 0.2 * step;
-
-      if (arr[idx + 1] < 0) {
-        arr[idx + 1] = 21.3;
+    for (let i = 0; i < clampedCount; i++) {
+      const p = particles[i];
+      if (!motionPaused) {
+        p.y -= p.speed * step;
+        p.x += Math.sin(t * 0.75 + p.phase) * 0.25 * step;
+        p.z += Math.cos(t * 0.6 + p.phase) * 0.2 * step;
+        if (p.y < 0.1) {
+          p.y = 20.4;
+        }
       }
+      dummy.position.set(p.x, p.y, p.z);
+      dummy.rotation.set(t * 0.8 + p.phase, t * 1.1 + i, p.phase);
+      dummy.scale.setScalar(p.scale);
+      dummy.updateMatrix();
+      inst.setMatrixAt(i, dummy.matrix);
     }
-    attr.needsUpdate = true;
+    inst.instanceMatrix.needsUpdate = true;
   });
 
   return (
-    <points ref={pointsRef} geometry={geometry} frustumCulled={false}>
-      <pointsMaterial
-        map={sprite}
-        size={0.28}
-        transparent
-        opacity={0.86}
-        depthWrite={false}
-        sizeAttenuation
-        color="#f7fbff"
-      />
-    </points>
+    <instancedMesh ref={instRef} args={[studGeo, undefined, clampedCount]} frustumCulled={false}>
+      <meshPhysicalMaterial color={LEGO_COLORS.white} roughness={0.22} clearcoat={0.6} />
+    </instancedMesh>
   );
 }

@@ -1,8 +1,6 @@
 import { useFrame } from '@react-three/fiber';
 import { useMemo, useRef } from 'react';
 import * as THREE from 'three';
-import { useWoodPbr } from '../../assets/pbrMaterials';
-import { getFabricNormalMap } from '../../assets/proceduralTextures';
 import { useVillage } from '../../state/villageStore';
 import { ReindeerHerd } from '../characters/ReindeerHerd';
 import { SleighSanta } from '../characters/RiggedSanta';
@@ -11,6 +9,14 @@ import {
   SLEIGH_LAMP_PLACEMENTS,
   villageCollisionWorld,
 } from '../collisionSystem';
+import {
+  buildCustomLegoBoxGeometry,
+  getLegoBrickGeometry,
+  getLegoMaterial,
+  getLegoRoundBrickGeometry,
+  LEGO_COLORS,
+  LEGO_PLATE_H,
+} from '../lego/legoKit';
 import { VictorianStreetLamp, WarmWoodenLantern } from '../PolyHavenProp';
 import { RealisticGift } from '../RealisticGift';
 import { BASE_ROT_Y, createSleighFlightTrack, PADDOCK_X, PADDOCK_Z } from '../sleighFlightPath';
@@ -21,31 +27,38 @@ function trailSmoothstep(edge0: number, edge1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
-function TimberPaddockFence({ position }: { position: [number, number, number] }) {
-  const wood = useWoodPbr(1.5);
+/**
+ * Brick-built LEGO Paddock Fence (reddish-brown round brick posts with studs + nougat tile rails).
+ */
+function LegoPaddockFence({ position }: { position: [number, number, number] }) {
+  const brownMat = useMemo(() => getLegoMaterial(LEGO_COLORS.reddishBrown, 'plastic'), []);
+  const nougatMat = useMemo(() => getLegoMaterial(LEGO_COLORS.mediumNougat, 'plastic'), []);
+  const postGeo = useMemo(() => getLegoRoundBrickGeometry(0.65, 6.4, true, 10), []);
+  const railGeo = useMemo(
+    () => buildCustomLegoBoxGeometry(1.9, LEGO_PLATE_H * 0.9, 0.12, true, 0.32),
+    [],
+  );
+
   return (
     <group position={position}>
       {[-0.85, 0.85].map((px) => (
-        <mesh key={`post-${px}`} position={[px, 0.38, 0]} castShadow receiveShadow>
-          <cylinderGeometry args={[0.055, 0.065, 0.82, 8]} />
-          <meshStandardMaterial
-            map={wood.map}
-            normalMap={wood.normalMap}
-            color="#704a30"
-            roughness={0.86}
-          />
-        </mesh>
+        <mesh
+          key={`post-${px}`}
+          position={[px, 0, 0]}
+          geometry={postGeo}
+          material={brownMat}
+          castShadow
+          receiveShadow
+        />
       ))}
-      {[0.28, 0.56].map((ry) => (
-        <mesh key={`rail-${ry}`} position={[0, ry, 0]} rotation={[0, 0, Math.PI / 2]} castShadow>
-          <cylinderGeometry args={[0.036, 0.036, 1.9, 8]} />
-          <meshStandardMaterial
-            map={wood.map}
-            normalMap={wood.normalMap}
-            color="#785035"
-            roughness={0.86}
-          />
-        </mesh>
+      {[0.24, 0.54].map((ry) => (
+        <mesh
+          key={`rail-${ry}`}
+          position={[0, ry, 0]}
+          geometry={railGeo}
+          material={nougatMat}
+          castShadow
+        />
       ))}
     </group>
   );
@@ -57,43 +70,43 @@ export function SleighPaddock() {
   const flightProgressRef = useRef(0);
   const trailRef = useRef<THREE.InstancedMesh>(null);
 
-  const fabricNormal = useMemo(() => getFabricNormalMap(), []);
   const paddockY = getGroundHeight(PADDOCK_X, PADDOCK_Z);
   const dummy = useMemo(() => new THREE.Object3D(), []);
   const tmpPos = useMemo(() => new THREE.Vector3(), []);
 
-  // Sculpted Victorian Sleigh Side Curve
-  const { sidePanelGeo, runnerCurveGeo } = useMemo(() => {
-    const s = new THREE.Shape();
-    s.moveTo(-1.12, 0.28);
-    s.bezierCurveTo(-1.26, 0.65, -1.22, 1.05, -0.96, 1.18);
-    s.bezierCurveTo(-0.72, 1.24, -0.58, 0.85, -0.35, 0.72);
-    s.lineTo(0.45, 0.68);
-    s.bezierCurveTo(0.85, 0.66, 1.08, 0.96, 1.22, 0.92);
-    s.bezierCurveTo(1.32, 0.88, 1.24, 0.42, 0.96, 0.28);
-    s.closePath();
+  // Glossy LEGO ABS materials for Santa's Sleigh (Set #40499 inspired)
+  const redMat = useMemo(() => getLegoMaterial(LEGO_COLORS.red, 'plastic'), []);
+  const darkRedMat = useMemo(() => getLegoMaterial(LEGO_COLORS.darkRed, 'plastic'), []);
+  const goldMat = useMemo(() => getLegoMaterial(LEGO_COLORS.pearlGold, 'metallic'), []);
+  const brownMat = useMemo(() => getLegoMaterial(LEGO_COLORS.reddishBrown, 'plastic'), []);
+  const tanMat = useMemo(() => getLegoMaterial(LEGO_COLORS.tan, 'plastic'), []);
 
-    const pGeo = new THREE.ExtrudeGeometry(s, {
-      depth: 0.08,
-      bevelEnabled: true,
-      bevelThickness: 0.025,
-      bevelSize: 0.025,
-      bevelSegments: 2,
-    });
-    // Shape X runs back(-1.12) -> front(+1.22); rotate so local +Z is forward!
-    pGeo.rotateY(-Math.PI / 2);
-    pGeo.computeVertexNormals();
+  const floorGeo = useMemo(
+    () => buildCustomLegoBoxGeometry(1.32, LEGO_PLATE_H * 1.2, 2.08, true),
+    [],
+  );
+  const seatGeo = useMemo(() => buildCustomLegoBoxGeometry(1.16, 0.22, 0.66, true), []);
+  const backLowerGeo = useMemo(() => buildCustomLegoBoxGeometry(1.36, 0.44, 0.22, true), []);
+  const backUpperGeo = useMemo(() => buildCustomLegoBoxGeometry(1.36, 0.34, 0.18, true), []);
+  const dashGeo = useMemo(() => buildCustomLegoBoxGeometry(1.36, 0.42, 0.2, true), []);
+  const sideBaseGeo = useMemo(() => buildCustomLegoBoxGeometry(0.18, 0.34, 2.08, true), []);
+  const sideRearGeo = useMemo(() => buildCustomLegoBoxGeometry(0.18, 0.38, 0.86, true), []);
+  const sideFrontGeo = useMemo(() => buildCustomLegoBoxGeometry(0.18, 0.28, 0.64, true), []);
+  const goldTrimGeo = useMemo(() => buildCustomLegoBoxGeometry(0.2, 0.08, 2.12, true), []);
+  const sackBaseGeo = useMemo(() => getLegoBrickGeometry(3, 3, 2, true, 8), []);
+  const sackTopGeo = useMemo(() => getLegoRoundBrickGeometry(2, 2, true, 10), []);
 
+  // Brick-built stepped LEGO gold runner skis
+  const runnerGeo = useMemo(() => {
     const rCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(0, 0.26, -1.25),
-      new THREE.Vector3(0, 0.1, -0.95),
-      new THREE.Vector3(0, 0.08, 0.85),
-      new THREE.Vector3(0, 0.22, 1.28),
-      new THREE.Vector3(0, 0.48, 1.48),
-      new THREE.Vector3(0, 0.56, 1.24),
+      new THREE.Vector3(0, 0.22, -1.25),
+      new THREE.Vector3(0, 0.08, -0.92),
+      new THREE.Vector3(0, 0.08, 0.88),
+      new THREE.Vector3(0, 0.2, 1.24),
+      new THREE.Vector3(0, 0.46, 1.44),
+      new THREE.Vector3(0, 0.54, 1.22),
     ]);
-    const rGeo = new THREE.TubeGeometry(rCurve, 28, 0.036, 8, false);
-    return { sidePanelGeo: pGeo, runnerCurveGeo: rGeo };
+    return new THREE.TubeGeometry(rCurve, 20, 0.042, 6, false);
   }, []);
 
   const flightTrack = useMemo(() => createSleighFlightTrack(), []);
@@ -156,9 +169,9 @@ export function SleighPaddock() {
 
   return (
     <group name="sleigh-paddock">
-      {/* Paddock Timber Fence & Real Victorian Streetlamps */}
+      {/* LEGO Paddock Fence & Streetlamps */}
       {[-2.8, -0.9, 1.0].map((fx) => (
-        <TimberPaddockFence
+        <LegoPaddockFence
           key={`fence-${fx}`}
           position={[PADDOCK_X + fx, getGroundHeight(PADDOCK_X + fx, 11.6), 11.6]}
         />
@@ -180,19 +193,19 @@ export function SleighPaddock() {
         decay={1.8}
       />
 
-      {/* Wrapped Satin Presents on the Snow Waiting to be Loaded */}
+      {/* LEGO Presents on the Snow Waiting to be Loaded */}
       {PADDOCK_GIFT_PLACEMENTS.map((gift) => (
         <RealisticGift
           key={`paddock-gift-${gift.x}-${gift.z}`}
           position={[gift.x, getGroundHeight(gift.x, gift.z), gift.z]}
           boxColor={gift.boxColor}
-          ribbonColor="#f2c45a"
+          ribbonColor={LEGO_COLORS.yellow}
           rotation={[0, gift.rotationY, 0]}
           scale={gift.scale}
         />
       ))}
 
-      {/* Sculpted Victorian Swan-Neck Sleigh + 6 Animated Reindeer */}
+      {/* Brick-Built LEGO Santa's Sleigh + 6 LEGO Reindeer */}
       <group
         ref={rigRef}
         position={[PADDOCK_X, paddockY + 0.03, PADDOCK_Z]}
@@ -211,91 +224,92 @@ export function SleighPaddock() {
             document.body.style.cursor = 'auto';
           }}
         >
-          {/* Wrought-Brass Curved Runners & Struts */}
+          {/* Pearl Gold LEGO Runners & Brick Struts */}
           {[-0.6, 0.6].map((rx) => (
             <group key={`runner-${rx}`} position={[rx, 0, 0]}>
-              <mesh geometry={runnerCurveGeo} castShadow>
-                <meshStandardMaterial color="#dfb049" metalness={0.86} roughness={0.22} />
-              </mesh>
+              <mesh geometry={runnerGeo} material={goldMat} castShadow />
               {[-0.68, 0.05, 0.72].map((sz) => (
-                <mesh key={`strut-${sz}`} position={[0, 0.22, sz]} castShadow>
-                  <cylinderGeometry args={[0.025, 0.025, 0.28, 8]} />
-                  <meshStandardMaterial color="#dfb049" metalness={0.84} roughness={0.26} />
+                <mesh key={`strut-${sz}`} position={[0, 0.21, sz]} material={goldMat} castShadow>
+                  <boxGeometry args={[0.08, 0.26, 0.08]} />
                 </mesh>
               ))}
             </group>
           ))}
 
-          {/* Sculpted Lacquered Crimson Side Panels */}
-          {[-0.68, 0.6].map((px) => (
-            <mesh
-              key={`panel-${px}`}
-              geometry={sidePanelGeo}
-              position={[px, 0.02, 0]}
-              castShadow
-              receiveShadow
-            >
-              <meshPhysicalMaterial
-                color="#961624"
-                roughness={0.26}
-                metalness={0.14}
-                clearcoat={0.78}
-                clearcoatRoughness={0.18}
+          {/* Studded Brown LEGO Sleigh Floorboard */}
+          <mesh
+            position={[0, 0.29, 0.02]}
+            geometry={floorGeo}
+            material={brownMat}
+            castShadow
+            receiveShadow
+          />
+
+          {/* Stepped Bright Red LEGO Side Panels + Pearl Gold Trim Tiles */}
+          {[-0.64, 0.64].map((px) => (
+            <group key={`panel-${px}`} position={[px, 0.34, 0]}>
+              <mesh
+                position={[0, 0, 0]}
+                geometry={sideBaseGeo}
+                material={redMat}
+                castShadow
+                receiveShadow
               />
-            </mesh>
+              <mesh
+                position={[0, 0.34, -0.62]}
+                geometry={sideRearGeo}
+                material={redMat}
+                castShadow
+              />
+              <mesh
+                position={[0, 0.34, 0.72]}
+                geometry={sideFrontGeo}
+                material={redMat}
+                castShadow
+              />
+              <mesh position={[0, 0.28, 0]} geometry={goldTrimGeo} material={goldMat} castShadow />
+            </group>
           ))}
 
-          {/* Sleigh Floorboard, Curved Front Dashboard & High Backrest */}
-          <mesh position={[0, 0.34, 0.02]} castShadow receiveShadow>
-            <boxGeometry args={[1.28, 0.1, 2.05]} />
-            <meshStandardMaterial color="#4e2919" roughness={0.68} />
-          </mesh>
-          <mesh position={[0, 0.74, -1.04]} rotation={[-0.24, 0, 0]} castShadow>
-            <boxGeometry args={[1.32, 0.84, 0.14]} />
-            <meshPhysicalMaterial color="#851420" roughness={0.3} clearcoat={0.7} />
-          </mesh>
-          <mesh position={[0, 0.64, 1.08]} rotation={[0.38, 0, 0]} castShadow>
-            <boxGeometry args={[1.32, 0.56, 0.12]} />
-            <meshPhysicalMaterial color="#851420" roughness={0.3} clearcoat={0.7} />
-          </mesh>
+          {/* Stepped LEGO High Backrest & Front Dashboard */}
+          <mesh position={[0, 0.36, -0.96]} geometry={backLowerGeo} material={redMat} castShadow />
+          <mesh position={[0, 0.8, -1.04]} geometry={backUpperGeo} material={goldMat} castShadow />
+          <mesh position={[0, 0.36, 1.0]} geometry={dashGeo} material={redMat} castShadow />
 
-          {/* Tufted Velvet Seat Cushion */}
-          <mesh position={[0, 0.52, 0.28]} castShadow>
-            <boxGeometry args={[1.18, 0.22, 0.68]} />
-            <meshStandardMaterial color="#4f111a" normalMap={fabricNormal} roughness={0.86} />
-          </mesh>
+          {/* Tan Studded LEGO Seat Bench */}
+          <mesh position={[0, 0.44, 0.28]} geometry={seatGeo} material={tanMat} castShadow />
 
-          {/* Santa seated at the reins during Sleigh Test Flights */}
+          {/* LEGO Minifigure Santa seated at the reins during Sleigh Test Flights */}
           <SleighSanta />
 
-          {/* Overflowing Burlap & Velvet Toy Sack + Satin Gifts */}
-          <mesh position={[0, 0.84, -0.52]} scale={[1.18, 0.96, 0.88]} castShadow>
-            <dodecahedronGeometry args={[0.48, 2]} />
-            <meshStandardMaterial color="#781b25" normalMap={fabricNormal} roughness={0.9} />
-          </mesh>
+          {/* Brick-Built Dark Red Toy Sack + LEGO Presents */}
+          <group position={[0, 0.45, -0.54]}>
+            <mesh geometry={sackBaseGeo} material={darkRedMat} castShadow />
+            <mesh position={[0, 0.38, 0]} geometry={sackTopGeo} material={darkRedMat} castShadow />
+          </group>
           <RealisticGift
-            position={[-0.28, 0.54, -0.14]}
-            boxColor="#1d6e46"
-            ribbonColor="#f2c45a"
+            position={[-0.28, 0.5, -0.1]}
+            boxColor={LEGO_COLORS.green}
+            ribbonColor={LEGO_COLORS.yellow}
             scale={0.78}
-            rotation={[0.1, 0.4, 0]}
+            rotation={[0, 0.4, 0]}
           />
           <RealisticGift
-            position={[0.26, 0.54, -0.22]}
-            boxColor="#235789"
-            ribbonColor="#f2c45a"
+            position={[0.26, 0.5, -0.18]}
+            boxColor={LEGO_COLORS.blue}
+            ribbonColor={LEGO_COLORS.yellow}
             scale={0.8}
           />
           <RealisticGift
-            position={[0.02, 0.82, -0.24]}
-            boxColor="#b52232"
-            ribbonColor="#f2c45a"
+            position={[0.02, 0.78, -0.2]}
+            boxColor={LEGO_COLORS.red}
+            ribbonColor={LEGO_COLORS.yellow}
             scale={0.72}
-            rotation={[0, -0.5, 0.12]}
+            rotation={[0, -0.5, 0]}
           />
 
-          {/* Real Wooden Lantern Mounted on Sleigh Bow */}
-          <WarmWoodenLantern position={[0.66, 0.88, 1.02]} lightIntensity={2.2} />
+          {/* Brick-Built LEGO Lantern Mounted on Sleigh Bow */}
+          <WarmWoodenLantern position={[0.64, 0.78, 1.0]} lightIntensity={2.2} />
         </group>
       </group>
 
@@ -306,15 +320,15 @@ export function SleighPaddock() {
         sleighRigRef={rigRef}
       />
 
-      {/* Golden Stardust Flight Trail */}
+      {/* Golden LEGO Stud Stardust Flight Trail */}
       <instancedMesh
         ref={trailRef}
         args={[undefined, undefined, 24]}
         visible={false}
         frustumCulled={false}
       >
-        <octahedronGeometry args={[1, 0]} />
-        <meshBasicMaterial color={[2.8, 2.2, 0.8]} toneMapped={false} />
+        <boxGeometry args={[1, 1, 1]} />
+        <meshBasicMaterial color={[2.8, 2.2, 0.75]} toneMapped={false} />
       </instancedMesh>
     </group>
   );

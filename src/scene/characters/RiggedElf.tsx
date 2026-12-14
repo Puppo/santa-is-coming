@@ -1,9 +1,14 @@
 import { useFrame } from '@react-three/fiber';
-import { useMemo, useRef } from 'react';
-import * as THREE from 'three';
-import { getFabricNormalMap } from '../../assets/proceduralTextures';
+import { type RefObject, useMemo, useRef } from 'react';
+import type * as THREE from 'three';
 import { christmasAudioEngine } from '../../audio/audioEngine';
 import { useVillage } from '../../state/villageStore';
+import {
+  getMinifigTorsoGeometry,
+  LegoClawHand,
+  LegoMinifigHeadBase,
+} from '../lego/LegoMinifigParts';
+import { getLegoMaterial, LEGO_COLORS } from '../lego/legoKit';
 import { RealisticGift } from '../RealisticGift';
 
 export type ElfActivity = 'walk' | 'carry' | 'tinker' | 'dance';
@@ -14,15 +19,21 @@ interface RiggedElfProps {
   activity?: ElfActivity;
   carryGiftColor?: string;
   phase?: number;
+  yieldingRef?: RefObject<boolean>;
   onTap?: () => void;
 }
 
+/**
+ * Iconic LEGO Christmas Elf Minifigure (short LEGO legs, trapezoidal tunic torso,
+ * yellow C-claw hands, classic yellow cylindrical head with pointy elf ears & pointed hat).
+ */
 export function RiggedElf({
-  tunicColor = '#1f7a4c',
-  hatColor = '#c92c3c',
+  tunicColor = LEGO_COLORS.green,
+  hatColor = LEGO_COLORS.red,
   activity = 'walk',
   carryGiftColor,
   phase = 0,
+  yieldingRef,
   onTap,
 }: RiggedElfProps) {
   const { motionPaused, partyMode } = useVillage();
@@ -34,17 +45,17 @@ export function RiggedElf({
   const leftLegRef = useRef<THREE.Group>(null);
   const rightLegRef = useRef<THREE.Group>(null);
   const joySpinRef = useRef(0);
-  const fabricNormal = useMemo(() => getFabricNormalMap(), []);
-  const tunicGeo = useMemo(() => {
-    const pts = [
-      new THREE.Vector2(0.22, 0),
-      new THREE.Vector2(0.19, 0.14),
-      new THREE.Vector2(0.155, 0.28),
-      new THREE.Vector2(0.13, 0.44),
-      new THREE.Vector2(0.06, 0.48),
-    ];
-    return new THREE.LatheGeometry(pts, 18);
-  }, []);
+
+  const torsoGeo = useMemo(() => getMinifigTorsoGeometry(), []);
+  const tunicMat = useMemo(() => getLegoMaterial(tunicColor, 'plastic'), [tunicColor]);
+  const hatMat = useMemo(() => getLegoMaterial(hatColor, 'plastic'), [hatColor]);
+  const legMat = useMemo(() => getLegoMaterial(LEGO_COLORS.red, 'plastic'), []);
+  const bootMat = useMemo(() => getLegoMaterial(LEGO_COLORS.darkBrown, 'plastic'), []);
+  const whiteMat = useMemo(() => getLegoMaterial(LEGO_COLORS.white, 'plastic'), []);
+  const blackMat = useMemo(() => getLegoMaterial(LEGO_COLORS.black, 'plastic'), []);
+  const goldMat = useMemo(() => getLegoMaterial(LEGO_COLORS.pearlGold, 'metallic'), []);
+  const yellowMat = useMemo(() => getLegoMaterial(LEGO_COLORS.yellow, 'plastic'), []);
+  const cheekMat = useMemo(() => getLegoMaterial(LEGO_COLORS.pink, 'plastic'), []);
 
   useFrame((state, delta) => {
     const t = state.clock.elapsedTime + phase;
@@ -71,10 +82,11 @@ export function RiggedElf({
     const grooveBoost = partyMode ? 1 + bands.energy * 0.7 : 1;
 
     if (activity === 'walk' || activity === 'carry') {
-      const stride = Math.sin(t * 7.5);
+      const isYielding = Boolean(yieldingRef?.current);
+      const stride = isYielding ? 0 : Math.sin(t * 7.5);
       bodyRef.current.position.y = Math.abs(stride) * 0.05 + spinJump * 0.45;
       bodyRef.current.rotation.y = joySpinRef.current * Math.PI * 2;
-      bodyRef.current.rotation.z = Math.cos(t * 7.5) * 0.04;
+      bodyRef.current.rotation.z = isYielding ? 0 : Math.cos(t * 7.5) * 0.04;
 
       leftLegRef.current.rotation.x = stride * 0.58;
       rightLegRef.current.rotation.x = -stride * 0.58;
@@ -86,7 +98,8 @@ export function RiggedElf({
         leftArmRef.current.rotation.x = -stride * 0.52;
         rightArmRef.current.rotation.x = stride * 0.52;
       }
-      headRef.current.rotation.y = Math.sin(t * 1.8) * 0.14;
+      headRef.current.rotation.y =
+        Math.sin(t * (isYielding ? 2.4 : 1.8)) * (isYielding ? 0.28 : 0.14);
     } else if (activity === 'tinker') {
       const tap = Math.sin(t * 9.0);
       bodyRef.current.position.y = spinJump * 0.45;
@@ -97,7 +110,6 @@ export function RiggedElf({
       leftArmRef.current.rotation.x = -0.55;
       headRef.current.rotation.x = 0.14 + Math.abs(tap) * 0.08;
     } else {
-      // Dance / Cheer
       const bounce = Math.abs(Math.sin(t * 5.2 * grooveBoost));
       bodyRef.current.position.y = bounce * (partyMode ? 0.16 : 0.08) + spinJump * 0.48;
       bodyRef.current.rotation.y = joySpinRef.current * Math.PI * 2 + Math.sin(t * 2.5) * 0.22;
@@ -126,131 +138,119 @@ export function RiggedElf({
     >
       {/* Grounded Contact Shadow */}
       <mesh position={[0, 0.015, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <circleGeometry args={[0.25, 16]} />
-        <meshBasicMaterial color="#0b172c" transparent opacity={0.28} depthWrite={false} />
+        <circleGeometry args={[0.24, 14]} />
+        <meshBasicMaterial color="#0b172c" transparent opacity={0.26} depthWrite={false} />
       </mesh>
 
-      <group ref={bodyRef}>
-        {/* Legs & Curled Boots */}
-        {[-0.085, 0.085].map((lx, idx) => (
+      <group ref={bodyRef} scale={0.86}>
+        {/* LEGO Hip Block */}
+        <mesh position={[0, 0.29, 0]} material={tunicMat} castShadow>
+          <boxGeometry args={[0.36, 0.09, 0.19]} />
+        </mesh>
+
+        {/* Short Blocky LEGO Elf Legs */}
+        {[-0.095, 0.095].map((lx, idx) => (
           <group
             key={`leg-${lx}`}
             ref={idx === 0 ? leftLegRef : rightLegRef}
-            position={[lx, 0.28, 0]}
+            position={[lx, 0.26, 0]}
           >
-            <mesh position={[0, -0.12, 0]} castShadow>
-              <capsuleGeometry args={[0.048, 0.12, 6, 10]} />
-              <meshStandardMaterial color="#b92735" roughness={0.82} />
+            <mesh position={[0, -0.09, 0]} material={legMat} castShadow>
+              <boxGeometry args={[0.155, 0.16, 0.17]} />
             </mesh>
-            <mesh position={[0, -0.24, 0.04]} castShadow>
-              <capsuleGeometry args={[0.056, 0.08, 6, 10]} />
-              <meshStandardMaterial color="#3c2214" roughness={0.55} />
+            <mesh position={[0, -0.2, 0.025]} material={bootMat} castShadow>
+              <boxGeometry args={[0.158, 0.09, 0.22]} />
             </mesh>
           </group>
         ))}
 
-        {/* Flared Wool Tunic & Leather Belt */}
-        <mesh geometry={tunicGeo} position={[0, 0.25, 0]} castShadow receiveShadow>
-          <meshStandardMaterial
-            color={tunicColor}
-            normalMap={fabricNormal}
-            normalScale={new THREE.Vector2(0.35, 0.35)}
-            roughness={0.86}
-          />
+        {/* Trapezoidal LEGO Minifigure Tunic Torso & Gold Buckle Belt */}
+        <mesh
+          geometry={torsoGeo}
+          position={[0, 0.33, 0]}
+          material={tunicMat}
+          castShadow
+          receiveShadow
+        />
+        <mesh position={[0, 0.44, 0]} material={blackMat}>
+          <boxGeometry args={[0.41, 0.065, 0.22]} />
         </mesh>
-        <mesh position={[0, 0.39, 0]}>
-          <cylinderGeometry args={[0.165, 0.175, 0.06, 16]} />
-          <meshStandardMaterial color="#2a1911" roughness={0.44} />
+        <mesh position={[0, 0.44, 0.115]} material={goldMat}>
+          <boxGeometry args={[0.095, 0.08, 0.025]} />
         </mesh>
-        <mesh position={[0, 0.39, 0.165]}>
-          <boxGeometry args={[0.08, 0.075, 0.025]} />
-          <meshStandardMaterial color="#f5c451" metalness={0.88} roughness={0.22} />
-        </mesh>
-        {/* Fluffy Fur Collar */}
-        <mesh position={[0, 0.68, 0]} rotation={[Math.PI / 2, 0, 0]}>
-          <torusGeometry args={[0.12, 0.045, 10, 18]} />
-          <meshStandardMaterial color="#f5f7fc" normalMap={fabricNormal} roughness={0.94} />
+        {/* White LEGO Collar */}
+        <mesh position={[0, 0.75, 0]} material={whiteMat}>
+          <boxGeometry args={[0.32, 0.055, 0.21]} />
         </mesh>
 
-        {/* Articulated Arms */}
-        <group ref={leftArmRef} position={[-0.17, 0.62, 0]}>
-          <mesh position={[0, -0.12, 0]} castShadow>
-            <capsuleGeometry args={[0.042, 0.14, 6, 10]} />
-            <meshStandardMaterial color={tunicColor} normalMap={fabricNormal} roughness={0.86} />
+        {/* LEGO Minifigure Arms & Yellow C-Claw Hands */}
+        <group ref={leftArmRef} position={[-0.21, 0.69, 0]}>
+          <mesh position={[-0.02, -0.1, 0]} rotation={[0, 0, 0.12]} material={tunicMat} castShadow>
+            <boxGeometry args={[0.095, 0.22, 0.1]} />
           </mesh>
-          <mesh position={[0, -0.22, 0]}>
-            <sphereGeometry args={[0.045, 10, 10]} />
-            <meshStandardMaterial color="#f2c4a2" roughness={0.6} />
-          </mesh>
+          <LegoClawHand color={LEGO_COLORS.yellow} position={[-0.04, -0.23, 0.04]} scale={0.94} />
         </group>
-        <group ref={rightArmRef} position={[0.17, 0.62, 0]}>
-          <mesh position={[0, -0.12, 0]} castShadow>
-            <capsuleGeometry args={[0.042, 0.14, 6, 10]} />
-            <meshStandardMaterial color={tunicColor} normalMap={fabricNormal} roughness={0.86} />
+        <group ref={rightArmRef} position={[0.21, 0.69, 0]}>
+          <mesh position={[0.02, -0.1, 0]} rotation={[0, 0, -0.12]} material={tunicMat} castShadow>
+            <boxGeometry args={[0.095, 0.22, 0.1]} />
           </mesh>
-          <mesh position={[0, -0.22, 0]}>
-            <sphereGeometry args={[0.045, 10, 10]} />
-            <meshStandardMaterial color="#f2c4a2" roughness={0.6} />
-          </mesh>
+          <LegoClawHand color={LEGO_COLORS.yellow} position={[0.04, -0.23, 0.04]} scale={0.94} />
         </group>
 
-        {/* Carried Satin-Wrapped Gift Box */}
+        {/* Carried LEGO Present Box */}
         {activity === 'carry' && carryGiftColor && (
           <RealisticGift
-            position={[0, 0.42, 0.25]}
-            scale={0.68}
+            position={[0, 0.48, 0.28]}
+            scale={0.76}
             boxColor={carryGiftColor}
-            ribbonColor="#f2c45a"
+            ribbonColor={LEGO_COLORS.yellow}
           />
         )}
 
-        {/* Expressive Head + Ears + Floppy Hat */}
-        <group ref={headRef} position={[0, 0.82, 0]}>
-          <mesh castShadow>
-            <sphereGeometry args={[0.155, 16, 16]} />
-            <meshStandardMaterial color="#f4c5a4" roughness={0.74} />
-          </mesh>
-          {/* Pointy Ears */}
+        {/* Classic LEGO Yellow Cylindrical Head + Pointy Ears + Pointed Elf Hat */}
+        <group ref={headRef} position={[0, 0.91, 0]}>
+          <LegoMinifigHeadBase color={LEGO_COLORS.yellow} />
+
+          {/* Pointy LEGO Elf Ears */}
           {[-0.16, 0.16].map((ex, i) => (
             <mesh
               key={`ear-${ex}`}
-              position={[ex, 0.01, -0.01]}
-              rotation={[0, 0, i === 0 ? 0.95 : -0.95]}
+              position={[ex, 0.02, 0]}
+              rotation={[0, 0, i === 0 ? 1.0 : -1.0]}
+              material={yellowMat}
             >
-              <coneGeometry args={[0.042, 0.11, 8]} />
-              <meshStandardMaterial color="#f2bf9b" roughness={0.74} />
+              <coneGeometry args={[0.042, 0.11, 6]} />
             </mesh>
           ))}
-          {/* Eyes & Rosy Cheeks */}
-          {[-0.055, 0.055].map((ex) => (
+
+          {/* Printed LEGO Dot Eyes, Rosy Cheeks & Happy Smile */}
+          {[-0.052, 0.052].map((ex) => (
             <group key={`eye-${ex}`}>
-              <mesh position={[ex, 0.03, 0.135]}>
-                <sphereGeometry args={[0.022, 8, 8]} />
-                <meshStandardMaterial color="#1d222e" roughness={0.3} />
+              <mesh position={[ex, 0.03, 0.145]} rotation={[Math.PI / 2, 0, 0]} material={blackMat}>
+                <cylinderGeometry args={[0.022, 0.022, 0.015, 8]} />
               </mesh>
-              <mesh position={[ex * 1.45, -0.025, 0.122]}>
-                <sphereGeometry args={[0.026, 8, 8]} />
-                <meshStandardMaterial color="#e67e85" roughness={0.8} />
+              <mesh
+                position={[ex * 1.45, -0.02, 0.138]}
+                rotation={[Math.PI / 2, 0, 0]}
+                material={cheekMat}
+              >
+                <cylinderGeometry args={[0.02, 0.02, 0.012, 8]} />
               </mesh>
             </group>
           ))}
-          {/* Nose */}
-          <mesh position={[0, 0.005, 0.158]}>
-            <sphereGeometry args={[0.026, 8, 8]} />
-            <meshStandardMaterial color="#ebaa8c" roughness={0.7} />
+          <mesh position={[0, -0.045, 0.145]} material={blackMat}>
+            <boxGeometry args={[0.085, 0.018, 0.012]} />
           </mesh>
-          {/* Pointed Hat & Golden Bell */}
-          <mesh position={[0, 0.1, 0]} rotation={[Math.PI / 2, 0, 0]}>
-            <torusGeometry args={[0.14, 0.042, 8, 18]} />
-            <meshStandardMaterial color="#f5f7fc" roughness={0.95} />
+
+          {/* Classic LEGO Pointed Elf Hat & Golden Bell */}
+          <mesh position={[0, 0.115, 0]} material={whiteMat} castShadow>
+            <cylinderGeometry args={[0.165, 0.17, 0.065, 14]} />
           </mesh>
-          <mesh position={[0, 0.25, -0.03]} rotation={[-0.2, 0, 0]} castShadow>
-            <coneGeometry args={[0.135, 0.34, 14]} />
-            <meshStandardMaterial color={hatColor} roughness={0.85} />
+          <mesh position={[0, 0.25, -0.02]} rotation={[-0.2, 0, 0]} material={hatMat} castShadow>
+            <coneGeometry args={[0.15, 0.32, 12]} />
           </mesh>
-          <mesh position={[0, 0.41, -0.07]}>
-            <sphereGeometry args={[0.038, 10, 10]} />
-            <meshStandardMaterial color="#f5c451" metalness={0.82} roughness={0.24} />
+          <mesh position={[0, 0.4, -0.06]} material={goldMat}>
+            <sphereGeometry args={[0.042, 10, 10]} />
           </mesh>
         </group>
       </group>
