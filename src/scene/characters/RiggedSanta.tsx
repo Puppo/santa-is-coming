@@ -219,6 +219,7 @@ export function RiggedSanta() {
 
   const patrolCurve = useMemo(() => createSantaPatrolCurve(), []);
   const smoothedPosRef = useRef<[number, number] | null>(null);
+  const yawRef = useRef<number | null>(null);
 
   const tmpPos = useMemo(() => new THREE.Vector3(), []);
   const tmpNext = useMemo(() => new THREE.Vector3(), []);
@@ -257,6 +258,8 @@ export function RiggedSanta() {
     patrolCurve.getPointAt((u + 0.012) % 1, tmpNext);
 
     const resolved = villageCollisionWorld.resolveAgent('santa', tmpPos.x, tmpPos.z, 0.4, 60);
+    const prevX = smoothedPosRef.current ? smoothedPosRef.current[0] : resolved.x;
+    const prevZ = smoothedPosRef.current ? smoothedPosRef.current[1] : resolved.z;
     if (!smoothedPosRef.current) {
       smoothedPosRef.current = [resolved.x, resolved.z];
     } else {
@@ -273,18 +276,31 @@ export function RiggedSanta() {
       );
     }
     const [renderX, renderZ] = smoothedPosRef.current;
+    const moveDx = renderX - prevX;
+    const moveDz = renderZ - prevZ;
 
     const t = state.clock.elapsedTime;
     const stride = motionPaused || shouldYield ? 0 : Math.sin(t * 5.2);
     const groundY = getGroundHeight(renderX, renderZ);
     const lookX = tmpNext.x + (resolved.x - tmpPos.x);
     const lookZ = tmpNext.z + (resolved.z - tmpPos.z);
-    const nextY = getGroundHeight(lookX, lookZ);
 
     const bounce =
       partyMode && !motionPaused ? Math.abs(Math.sin(t * 4.5)) * 0.14 : Math.abs(stride) * 0.04;
     root.position.set(renderX, groundY + bounce, renderZ);
-    root.lookAt(lookX, nextY, lookZ);
+
+    const targetYaw =
+      Math.hypot(moveDx, moveDz) > 0.002
+        ? Math.atan2(moveDx, moveDz)
+        : Math.atan2(lookX - renderX, lookZ - renderZ);
+    if (yawRef.current === null) {
+      yawRef.current = targetYaw;
+    } else {
+      let diff = ((targetYaw - yawRef.current + Math.PI) % (Math.PI * 2)) - Math.PI;
+      if (diff < -Math.PI) diff += Math.PI * 2;
+      yawRef.current += diff * (1 - Math.exp(-clampedDelta * 10));
+    }
+    root.rotation.set(0, yawRef.current, 0);
 
     if (leftLegRef.current && rightLegRef.current) {
       leftLegRef.current.rotation.x = stride * 0.48;

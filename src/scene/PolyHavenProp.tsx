@@ -36,23 +36,23 @@ export function VictorianStreetLamp({
       <mesh position={[0, 0, 0]} geometry={baseGeo} material={blackMat} castShadow receiveShadow />
       {/* Tapered Round Brick Pedestal */}
       <mesh position={[0, LEGO_PLATE_H, 0]} geometry={plinthGeo} material={blackMat} castShadow />
-      {/* Tall Classic LEGO Black Lamp Post Pole */}
-      <mesh position={[0, 1.38, 0]} material={blackMat} castShadow>
-        <cylinderGeometry args={[0.055, 0.08, 2.25, 10]} />
+      {/* Tall Classic LEGO Black Lamp Post Pole (kept within 3.0m envelope for sleigh clearance) */}
+      <mesh position={[0, 1.32, 0]} material={blackMat} castShadow>
+        <cylinderGeometry args={[0.055, 0.08, 2.12, 10]} />
       </mesh>
       {/* Decorative Crossbar (for hanging garlands / LEGO detail) */}
-      <mesh position={[0, 2.26, 0]} material={blackMat} castShadow>
-        <boxGeometry args={[0.42, 0.06, 0.06]} />
+      <mesh position={[0, 2.16, 0]} material={blackMat} castShadow>
+        <boxGeometry args={[0.4, 0.06, 0.06]} />
       </mesh>
       {/* Lantern Base Plate */}
-      <mesh position={[0, 2.46, 0]} geometry={lanternBaseGeo} material={blackMat} castShadow />
+      <mesh position={[0, 2.34, 0]} geometry={lanternBaseGeo} material={blackMat} castShadow />
       {/* Glowing Trans-Yellow LEGO 1x1 Brick Lantern Core */}
-      <mesh position={[0, 2.74, 0]}>
-        <boxGeometry args={[0.24, 0.34, 0.24]} />
+      <mesh position={[0, 2.6, 0]}>
+        <boxGeometry args={[0.24, 0.32, 0.24]} />
         <meshBasicMaterial color={[3.0, 2.05, 0.85]} toneMapped={false} />
       </mesh>
-      <mesh position={[0, 2.74, 0]} material={transYellowMat}>
-        <boxGeometry args={[0.3, 0.38, 0.3]} />
+      <mesh position={[0, 2.6, 0]} material={transYellowMat}>
+        <boxGeometry args={[0.3, 0.36, 0.3]} />
       </mesh>
       {/* Black Corner Struts around Lantern */}
       {[
@@ -61,21 +61,21 @@ export function VictorianStreetLamp({
         [-0.14, 0.14],
         [0.14, 0.14],
       ].map(([cx, cz]) => (
-        <mesh key={`strut-${cx}-${cz}`} position={[cx, 2.74, cz]} material={blackMat}>
-          <boxGeometry args={[0.04, 0.4, 0.04]} />
+        <mesh key={`strut-${cx}-${cz}`} position={[cx, 2.6, cz]} material={blackMat}>
+          <boxGeometry args={[0.04, 0.38, 0.04]} />
         </mesh>
       ))}
-      {/* Studded Black Lantern Cap + Snow Stud on Top */}
-      <mesh position={[0, 2.94, 0]} geometry={lanternCapGeo} material={blackMat} castShadow />
-      <mesh position={[0, 3.07, 0]} material={whiteMat}>
-        <cylinderGeometry args={[0.14, 0.2, 0.1, 8]} />
+      {/* Studded Black Lantern Cap + Snow Stud on Top (max y = 3.00) */}
+      <mesh position={[0, 2.79, 0]} geometry={lanternCapGeo} material={blackMat} castShadow />
+      <mesh position={[0, 2.91, 0]} material={whiteMat}>
+        <cylinderGeometry args={[0.14, 0.2, 0.08, 8]} />
       </mesh>
-      <mesh position={[0, 3.16, 0]} material={blackMat}>
-        <cylinderGeometry args={[0.055, 0.055, 0.08, 8]} />
+      <mesh position={[0, 2.97, 0]} material={blackMat}>
+        <cylinderGeometry args={[0.055, 0.055, 0.06, 8]} />
       </mesh>
 
       {/* Soft Warm Halo */}
-      <mesh position={[0, 2.74, 0]}>
+      <mesh position={[0, 2.6, 0]}>
         <sphereGeometry args={[0.26, 10, 10]} />
         <meshBasicMaterial color={lightColor} transparent opacity={0.16} depthWrite={false} />
       </mesh>

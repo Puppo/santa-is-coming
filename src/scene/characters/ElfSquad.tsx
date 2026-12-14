@@ -30,6 +30,8 @@ export function ElfSquad() {
   const { motionPaused, workshopBoostActive, partyMode, announceKey } = useVillage();
   const carrierRefs = useRef<Array<THREE.Group | null>>([]);
   const progressRefs = useRef<number[]>(CARRIERS.map((c) => c.offset));
+  const yieldingRefs = useMemo(() => CARRIERS.map(() => ({ current: false })), []);
+  const yawRefs = useRef<Array<number | null>>(CARRIERS.map(() => null));
 
   const carrierPath = useMemo(() => createCarrierLoopCurve(), []);
   const smoothedPosRef = useRef<Array<[number, number]>>(
@@ -63,6 +65,7 @@ export function ElfSquad() {
       const shouldYield =
         !motionPaused &&
         villageCollisionWorld.shouldYield(`carrier-${i}`, tmpPos.x, tmpPos.z, 0.3, 40);
+      yieldingRefs[i].current = shouldYield;
 
       if (!motionPaused && !shouldYield) {
         progressRefs.current[i] = (u + clampedDelta * CARRIER_LOOP_SPEED * speedMult) % 1;
@@ -83,15 +86,29 @@ export function ElfSquad() {
       const prev = smoothedPosRef.current[i];
       const renderX = THREE.MathUtils.lerp(prev[0], resolved.x, blend);
       const renderZ = THREE.MathUtils.lerp(prev[1], resolved.z, blend);
+      const moveDx = renderX - prev[0];
+      const moveDz = renderZ - prev[1];
       prev[0] = renderX;
       prev[1] = renderZ;
 
       const lookX = tmpNext.x + (resolved.x - tmpPos.x);
       const lookZ = tmpNext.z + (resolved.z - tmpPos.z);
       const y = getGroundHeight(renderX, renderZ);
-      const ny = getGroundHeight(lookX, lookZ);
       grp.position.set(renderX, y, renderZ);
-      grp.lookAt(lookX, ny, lookZ);
+
+      const targetYaw =
+        Math.hypot(moveDx, moveDz) > 0.002
+          ? Math.atan2(moveDx, moveDz)
+          : Math.atan2(lookX - renderX, lookZ - renderZ);
+      const curYaw = yawRefs.current[i];
+      if (curYaw === null) {
+        yawRefs.current[i] = targetYaw;
+      } else {
+        let diff = ((targetYaw - curYaw + Math.PI) % (Math.PI * 2)) - Math.PI;
+        if (diff < -Math.PI) diff += Math.PI * 2;
+        yawRefs.current[i] = curYaw + diff * (1 - Math.exp(-clampedDelta * 10));
+      }
+      grp.rotation.set(0, yawRefs.current[i] ?? targetYaw, 0);
     });
   });
 
@@ -116,6 +133,7 @@ export function ElfSquad() {
             activity="carry"
             carryGiftColor={elf.giftColor}
             phase={idx * 1.4}
+            yieldingRef={yieldingRefs[idx]}
             onTap={handleElfTap}
           />
         </group>

@@ -1,5 +1,5 @@
 import { useFrame } from '@react-three/fiber';
-import { useMemo, useRef } from 'react';
+import { type RefObject, useMemo, useRef } from 'react';
 import type * as THREE from 'three';
 import { christmasAudioEngine } from '../../audio/audioEngine';
 import { useVillage } from '../../state/villageStore';
@@ -19,6 +19,7 @@ interface RiggedElfProps {
   activity?: ElfActivity;
   carryGiftColor?: string;
   phase?: number;
+  yieldingRef?: RefObject<boolean>;
   onTap?: () => void;
 }
 
@@ -32,6 +33,7 @@ export function RiggedElf({
   activity = 'walk',
   carryGiftColor,
   phase = 0,
+  yieldingRef,
   onTap,
 }: RiggedElfProps) {
   const { motionPaused, partyMode } = useVillage();
@@ -80,10 +82,11 @@ export function RiggedElf({
     const grooveBoost = partyMode ? 1 + bands.energy * 0.7 : 1;
 
     if (activity === 'walk' || activity === 'carry') {
-      const stride = Math.sin(t * 7.5);
+      const isYielding = Boolean(yieldingRef?.current);
+      const stride = isYielding ? 0 : Math.sin(t * 7.5);
       bodyRef.current.position.y = Math.abs(stride) * 0.05 + spinJump * 0.45;
       bodyRef.current.rotation.y = joySpinRef.current * Math.PI * 2;
-      bodyRef.current.rotation.z = Math.cos(t * 7.5) * 0.04;
+      bodyRef.current.rotation.z = isYielding ? 0 : Math.cos(t * 7.5) * 0.04;
 
       leftLegRef.current.rotation.x = stride * 0.58;
       rightLegRef.current.rotation.x = -stride * 0.58;
@@ -95,7 +98,8 @@ export function RiggedElf({
         leftArmRef.current.rotation.x = -stride * 0.52;
         rightArmRef.current.rotation.x = stride * 0.52;
       }
-      headRef.current.rotation.y = Math.sin(t * 1.8) * 0.14;
+      headRef.current.rotation.y =
+        Math.sin(t * (isYielding ? 2.4 : 1.8)) * (isYielding ? 0.28 : 0.14);
     } else if (activity === 'tinker') {
       const tap = Math.sin(t * 9.0);
       bodyRef.current.position.y = spinJump * 0.45;

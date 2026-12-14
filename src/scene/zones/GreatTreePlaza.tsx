@@ -42,91 +42,93 @@ function LegoTrainCar({ kind }: { kind: 'locomotive' | 'tender' | 'gifts' | 'log
   const brownMat = useMemo(() => getLegoMaterial(LEGO_COLORS.reddishBrown, 'plastic'), []);
   const grayMat = useMemo(() => getLegoMaterial(LEGO_COLORS.darkBluishGray, 'plastic'), []);
 
-  const chassisGeo = useMemo(() => buildCustomLegoBoxGeometry(0.46, 0.12, 0.86, true, 0.22), []);
-  const roofGeo = useMemo(() => buildCustomLegoBoxGeometry(0.5, 0.09, 0.44, true, 0.22), []);
-  const coalStudGeo = useMemo(() => getLegoRoundBrickGeometry(0.45, 0.8, true, 8), []);
-  const logGeo = useMemo(() => getLegoRoundBrickGeometry(0.45, 5.2, true, 8), []);
+  const chassisGeo = useMemo(() => buildCustomLegoBoxGeometry(0.42, 0.1, 0.56, true, 0.2), []);
+  const roofGeo = useMemo(() => buildCustomLegoBoxGeometry(0.46, 0.08, 0.32, true, 0.2), []);
+  const coalStudGeo = useMemo(() => getLegoRoundBrickGeometry(0.4, 0.75, true, 8), []);
+  const logGeo = useMemo(() => getLegoRoundBrickGeometry(0.4, 3.8, true, 8), []);
 
   const wheelPositions: Array<[number, number]> = [
-    [-0.24, -0.26],
-    [0.24, -0.26],
-    [-0.24, 0.24],
-    [0.24, 0.24],
+    [-0.22, -0.17],
+    [0.22, -0.17],
+    [-0.22, 0.17],
+    [0.22, 0.17],
   ];
 
   return (
     <group>
       {/* Black LEGO Chassis Base + Red Train Wheels with Pearl Gold Stud Hubs */}
-      <mesh position={[0, 0.1, 0]} geometry={chassisGeo} material={blackMat} castShadow />
+      <mesh position={[0, 0.09, 0]} geometry={chassisGeo} material={blackMat} castShadow />
       {wheelPositions.map(([wx, wz]) => (
-        <group key={`wh-${wx}-${wz}`} position={[wx, 0.11, wz]}>
+        <group key={`wh-${wx}-${wz}`} position={[wx, 0.1, wz]}>
           <mesh rotation={[0, 0, Math.PI / 2]} material={redMat} castShadow>
-            <cylinderGeometry args={[0.11, 0.11, 0.07, 12]} />
+            <cylinderGeometry args={[0.095, 0.095, 0.065, 12]} />
           </mesh>
           <mesh
-            position={[Math.sign(wx) * 0.04, 0, 0]}
+            position={[Math.sign(wx) * 0.036, 0, 0]}
             rotation={[0, 0, Math.PI / 2]}
             material={goldMat}
           >
-            <cylinderGeometry args={[0.045, 0.045, 0.025, 8]} />
+            <cylinderGeometry args={[0.04, 0.04, 0.022, 8]} />
           </mesh>
         </group>
       ))}
-      {/* LEGO Coupler Bar */}
-      <mesh position={[0, 0.12, -0.48]} material={blackMat}>
-        <boxGeometry args={[0.08, 0.06, 0.16]} />
-      </mesh>
+      {/* LEGO Coupler Pin cleanly bridging the inter-car gap without overlapping */}
+      {kind !== 'logs' && (
+        <mesh position={[0, 0.11, -0.34]} material={blackMat}>
+          <boxGeometry args={[0.07, 0.05, 0.14]} />
+        </mesh>
+      )}
 
       {kind === 'locomotive' && (
         <>
           {/* Classic Green LEGO Steam Boiler */}
           <mesh
-            position={[0, 0.36, 0.14]}
+            position={[0, 0.33, 0.09]}
             rotation={[Math.PI / 2, 0, 0]}
             material={greenMat}
             castShadow
           >
-            <cylinderGeometry args={[0.18, 0.18, 0.5, 14]} />
+            <cylinderGeometry args={[0.16, 0.16, 0.36, 14]} />
           </mesh>
           {/* Gold Boiler Band & Glowing Headlight Stud */}
-          <mesh position={[0, 0.36, 0.24]} rotation={[Math.PI / 2, 0, 0]} material={goldMat}>
-            <cylinderGeometry args={[0.19, 0.19, 0.06, 14]} />
+          <mesh position={[0, 0.33, 0.18]} rotation={[Math.PI / 2, 0, 0]} material={goldMat}>
+            <cylinderGeometry args={[0.17, 0.17, 0.05, 14]} />
           </mesh>
-          <mesh position={[0, 0.38, 0.41]} rotation={[Math.PI / 2, 0, 0]}>
-            <cylinderGeometry args={[0.07, 0.07, 0.05, 10]} />
+          <mesh position={[0, 0.35, 0.28]} rotation={[Math.PI / 2, 0, 0]}>
+            <cylinderGeometry args={[0.06, 0.06, 0.04, 10]} />
             <meshBasicMaterial color={[2.8, 2.2, 0.8]} toneMapped={false} />
           </mesh>
           {/* Tall Black LEGO Funnel Chimney */}
-          <mesh position={[0, 0.58, 0.26]} material={blackMat} castShadow>
-            <cylinderGeometry args={[0.08, 0.065, 0.26, 10]} />
+          <mesh position={[0, 0.54, 0.18]} material={blackMat} castShadow>
+            <cylinderGeometry args={[0.072, 0.058, 0.24, 10]} />
           </mesh>
-          <mesh position={[0, 0.72, 0.26]} material={goldMat} castShadow>
-            <cylinderGeometry args={[0.1, 0.08, 0.06, 10]} />
+          <mesh position={[0, 0.67, 0.18]} material={goldMat} castShadow>
+            <cylinderGeometry args={[0.09, 0.072, 0.05, 10]} />
           </mesh>
           {/* Red Driver's Cab & Studded Black Roof */}
-          <mesh position={[0, 0.4, -0.22]} material={redMat} castShadow>
-            <boxGeometry args={[0.44, 0.38, 0.36]} />
+          <mesh position={[0, 0.36, -0.15]} material={redMat} castShadow>
+            <boxGeometry args={[0.4, 0.34, 0.26]} />
           </mesh>
-          <mesh position={[0, 0.6, -0.22]} geometry={roofGeo} material={blackMat} castShadow />
+          <mesh position={[0, 0.54, -0.15]} geometry={roofGeo} material={blackMat} castShadow />
           {/* Yellow LEGO Cowcatcher */}
-          <mesh position={[0, 0.14, 0.48]} rotation={[0.4, 0, 0]} material={yellowMat} castShadow>
-            <boxGeometry args={[0.38, 0.14, 0.14]} />
+          <mesh position={[0, 0.13, 0.32]} rotation={[0.42, 0, 0]} material={yellowMat} castShadow>
+            <boxGeometry args={[0.34, 0.12, 0.11]} />
           </mesh>
         </>
       )}
 
       {kind === 'tender' && (
         <>
-          <mesh position={[0, 0.33, 0]} material={redMat} castShadow>
-            <boxGeometry args={[0.42, 0.26, 0.68]} />
+          <mesh position={[0, 0.3, 0]} material={redMat} castShadow>
+            <boxGeometry args={[0.38, 0.24, 0.48]} />
           </mesh>
           {/* Pile of Black LEGO 1x1 Round Stud "Coal" */}
           {[
-            [-0.08, 0.46, -0.14],
-            [0.08, 0.46, -0.1],
-            [0, 0.5, 0.04],
-            [-0.08, 0.46, 0.16],
-            [0.08, 0.46, 0.14],
+            [-0.07, 0.42, -0.11],
+            [0.07, 0.42, -0.08],
+            [0, 0.46, 0.02],
+            [-0.07, 0.42, 0.11],
+            [0.07, 0.42, 0.1],
           ].map(([cx, cy, cz]) => (
             <mesh
               key={`coal-${cx}-${cz}`}
@@ -141,37 +143,37 @@ function LegoTrainCar({ kind }: { kind: 'locomotive' | 'tender' | 'gifts' | 'log
 
       {kind === 'gifts' && (
         <>
-          <mesh position={[0, 0.24, 0]} material={greenMat} castShadow>
-            <boxGeometry args={[0.44, 0.12, 0.74]} />
+          <mesh position={[0, 0.22, 0]} material={greenMat} castShadow>
+            <boxGeometry args={[0.4, 0.1, 0.52]} />
           </mesh>
           <RealisticGift
-            position={[0, 0.3, 0.16]}
+            position={[0, 0.27, 0.12]}
             boxColor={LEGO_COLORS.red}
             ribbonColor={LEGO_COLORS.yellow}
-            scale={0.62}
+            scale={0.52}
           />
           <RealisticGift
-            position={[0, 0.3, -0.18]}
+            position={[0, 0.27, -0.13]}
             boxColor={LEGO_COLORS.blue}
             ribbonColor={LEGO_COLORS.yellow}
-            scale={0.58}
+            scale={0.5}
           />
         </>
       )}
 
       {kind === 'logs' && (
         <>
-          <mesh position={[0, 0.24, 0]} material={grayMat} castShadow>
-            <boxGeometry args={[0.44, 0.12, 0.74]} />
+          <mesh position={[0, 0.22, 0]} material={grayMat} castShadow>
+            <boxGeometry args={[0.4, 0.1, 0.52]} />
           </mesh>
           {[
-            [-0.1, 0.36],
-            [0.1, 0.36],
-            [0, 0.49],
+            [-0.09, 0.33],
+            [0.09, 0.33],
+            [0, 0.45],
           ].map(([lx, ly]) => (
             <mesh
               key={`tlog-${lx}-${ly}`}
-              position={[lx, ly, -0.32]}
+              position={[lx, ly, -0.23]}
               rotation={[Math.PI / 2, 0, 0]}
               geometry={logGeo}
               material={brownMat}
@@ -524,11 +526,11 @@ export function GreatTreePlaza() {
           <group ref={locoRef}>
             <LegoTrainCar kind="locomotive" />
             <ChimneySmoke
-              position={[0, 0.76, 0.26]}
+              position={[0, 0.72, 0.18]}
               count={7}
               boosted={trainBoostActive}
-              spread={0.16}
-              riseHeight={1.15}
+              spread={0.14}
+              riseHeight={1.1}
             />
           </group>
           <group ref={tenderRef}>

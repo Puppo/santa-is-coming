@@ -29,7 +29,7 @@ const LEGO_LEGS: Array<{ x: number; z: number; phase: number }> = [
 ];
 
 const SIDE_X_OFFSETS = [-0.62, 0.62] as const;
-const TRACE_SIDE_X = [-0.45, 0.45] as const;
+const TRACE_SIDE_X = [-0.62, 0.62] as const;
 const UP_AXIS = new THREE.Vector3(0, 1, 0);
 
 interface ReindeerPairRuntimeState {
@@ -123,11 +123,11 @@ function LegoReindeerBody({
   const blackMat = useMemo(() => getLegoMaterial(LEGO_COLORS.black, 'plastic'), []);
   const whiteMat = useMemo(() => getLegoMaterial(LEGO_COLORS.white, 'plastic'), []);
 
-  const bodyGeo = useMemo(() => buildCustomLegoBoxGeometry(0.42, 0.38, 0.86, true, 0.22), []);
-  const saddleGeo = useMemo(() => buildCustomLegoBoxGeometry(0.44, 0.07, 0.34, true, 0.2), []);
-  const neckGeo = useMemo(() => buildCustomLegoBoxGeometry(0.24, 0.36, 0.26, false, 0.2), []);
-  const headGeo = useMemo(() => buildCustomLegoBoxGeometry(0.26, 0.24, 0.36, true, 0.2), []);
-  const snoutGeo = useMemo(() => buildCustomLegoBoxGeometry(0.2, 0.16, 0.2, false, 0.18), []);
+  const bodyGeo = useMemo(() => buildCustomLegoBoxGeometry(0.4, 0.36, 0.72, true, 0.22), []);
+  const saddleGeo = useMemo(() => buildCustomLegoBoxGeometry(0.42, 0.07, 0.32, true, 0.2), []);
+  const neckGeo = useMemo(() => buildCustomLegoBoxGeometry(0.22, 0.34, 0.24, false, 0.2), []);
+  const headGeo = useMemo(() => buildCustomLegoBoxGeometry(0.24, 0.23, 0.32, true, 0.2), []);
+  const snoutGeo = useMemo(() => buildCustomLegoBoxGeometry(0.19, 0.15, 0.18, false, 0.18), []);
   const bellGeo = useMemo(() => getLegoRoundBrickGeometry(0.36, 0.7, true, 10), []);
   const rudolphNoseGeo = useMemo(() => getLegoRoundBrickGeometry(0.45, 0.8, true, 10), []);
 
@@ -153,7 +153,7 @@ function LegoReindeerBody({
   });
 
   return (
-    <group name="lego-reindeer-body">
+    <group name="lego-reindeer-body" scale={0.85}>
       {/* Studded Medium Nougat Brick Torso */}
       <mesh
         position={[0, 0.54, 0.02]}
@@ -170,28 +170,28 @@ function LegoReindeerBody({
       </mesh>
 
       {/* Tan LEGO Chest Plate */}
-      <mesh position={[0, 0.68, 0.44]} material={tanMat} castShadow>
-        <boxGeometry args={[0.32, 0.26, 0.14]} />
+      <mesh position={[0, 0.68, 0.37]} material={tanMat} castShadow>
+        <boxGeometry args={[0.3, 0.24, 0.12]} />
       </mesh>
 
       {/* Short White LEGO Tail Plate */}
-      <mesh position={[0, 0.86, -0.46]} rotation={[-0.45, 0, 0]} material={whiteMat} castShadow>
-        <boxGeometry args={[0.12, 0.16, 0.1]} />
+      <mesh position={[0, 0.84, -0.39]} rotation={[-0.45, 0, 0]} material={whiteMat} castShadow>
+        <boxGeometry args={[0.12, 0.14, 0.09]} />
       </mesh>
 
       {/* Red LEGO Collar & Pearl Gold 1x1 Stud Bell */}
-      <mesh position={[0, 0.86, 0.38]} rotation={[0.35, 0, 0]} material={redMat} castShadow>
-        <boxGeometry args={[0.3, 0.1, 0.3]} />
+      <mesh position={[0, 0.84, 0.32]} rotation={[0.35, 0, 0]} material={redMat} castShadow>
+        <boxGeometry args={[0.28, 0.1, 0.28]} />
       </mesh>
       <mesh
-        position={[0, 0.72, 0.54]}
+        position={[0, 0.72, 0.46]}
         rotation={[Math.PI / 2, 0, 0]}
         geometry={bellGeo}
         material={goldMat}
       />
 
       {/* Articulated LEGO Brick Neck, Head, Stud Eyes & Branching Brick Antlers */}
-      <group ref={headRef} position={[0, 0.86, 0.36]}>
+      <group ref={headRef} position={[0, 0.84, 0.3]}>
         <mesh
           position={[0, 0, 0]}
           rotation={[0.22, 0, 0]}
@@ -414,7 +414,7 @@ export function ReindeerHerd({
 
     TRACE_SIDE_X.forEach((traceX, traceSideIdx) => {
       anchorPoints[traceSideIdx][0]
-        .set(traceX, 0.56, 1.18)
+        .set(traceX * 0.84, 0.62, 1.05)
         .applyQuaternion(tmpSleighQuat)
         .add(tmpSleighPos);
     });
@@ -449,7 +449,7 @@ export function ReindeerHerd({
 
       TRACE_SIDE_X.forEach((traceX, traceSideIdx) => {
         anchorPoints[traceSideIdx][pairIdx + 1]
-          .set(traceX, 0.56 + pairLift, 0.15)
+          .set(traceX, 0.72 + pairLift, 0.36)
           .applyQuaternion(pairGroup.quaternion)
           .add(pairGroup.position);
       });

@@ -134,12 +134,12 @@ export function TerrainDiorama({ mobileGpu = false }: { mobileGpu?: boolean }) {
         const rawH = getGroundHeight(x, z);
         const qy = quantizePlateY(rawH);
 
-        // Central plaza cobblestone ring rendered as smooth LEGO gray tiles
+        // Central plaza cobblestone ring rendered as smooth LEGO gray tiles (top flush at y = 0)
         if (r >= 1.55 && r <= 5.25) {
           const checker = ((ix * 3 + iz * 5) & 3) === 0;
           plaza.push({
             x,
-            y: Math.max(0, qy) - LEGO_PLATE_H * 0.55,
+            y: -LEGO_PLATE_H + 0.004,
             z,
             color: checker ? LEGO_COLORS.darkBluishGray : LEGO_COLORS.lightBluishGray,
           });
@@ -147,6 +147,8 @@ export function TerrainDiorama({ mobileGpu = false }: { mobileGpu?: boolean }) {
         }
 
         // Subtle LEGO white vs icy-white plate variation on stepped hills
+        // Offset slightly down so studs sit flush with getGroundHeight() and feet never sink
+        const snowY = Math.floor((rawH + 0.025) / LEGO_PLATE_H) * LEGO_PLATE_H - 0.02;
         const snowCol =
           qy > 0.75
             ? LEGO_COLORS.white
@@ -154,7 +156,7 @@ export function TerrainDiorama({ mobileGpu = false }: { mobileGpu?: boolean }) {
               ? LEGO_COLORS.snowTint
               : LEGO_COLORS.white;
 
-        snow.push({ x, y: qy, z, color: snowCol });
+        snow.push({ x, y: snowY, z, color: snowCol });
       }
     }
 
@@ -188,7 +190,7 @@ export function TerrainDiorama({ mobileGpu = false }: { mobileGpu?: boolean }) {
         const jitter = (((i * 7 + curveIdx * 13) % 5) - 2) * 0.04;
         const x = p.x + jitter;
         const z = p.z - jitter * 0.7;
-        const y = quantizePlateY(getGroundHeight(x, z)) + 0.045;
+        const y = Math.floor((getGroundHeight(x, z) + 0.025) / LEGO_PLATE_H) * LEGO_PLATE_H - 0.015;
         tiles.push({
           pos: [x, y, z],
           rotY: Math.atan2(tangent.x, tangent.z),
