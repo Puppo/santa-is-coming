@@ -1,7 +1,11 @@
 import type { ThreeElements } from '@react-three/fiber';
 import { useMemo } from 'react';
-import * as THREE from 'three';
-import { getFabricNormalMap } from '../assets/proceduralTextures';
+import {
+  buildCustomLegoBoxGeometry,
+  getLegoMaterial,
+  getLegoRoundBrickGeometry,
+  LEGO_PLATE_H,
+} from './lego/legoKit';
 
 interface RealisticGiftProps extends Omit<ThreeElements['group'], 'scale'> {
   size?: [number, number, number];
@@ -10,84 +14,66 @@ interface RealisticGiftProps extends Omit<ThreeElements['group'], 'scale'> {
   scale?: number;
 }
 
+/**
+ * Glossy LEGO Brick Present Box:
+ * - Stacked ABS plastic brick body + overhanging studded lid plate
+ * - Contrasting LEGO ribbon plates + round 1x1 stud bow topper
+ */
 export function RealisticGift({
   size = [0.42, 0.32, 0.42],
-  boxColor = '#9e1c2b',
-  ribbonColor = '#e6b84c',
+  boxColor = '#c91a09',
+  ribbonColor = '#f5cd2f',
   scale = 1,
   ...groupProps
 }: RealisticGiftProps) {
   const [w, h, d] = size;
-  const fabricNormal = useMemo(() => getFabricNormalMap(), []);
+
+  const boxMat = useMemo(() => getLegoMaterial(boxColor, 'plastic'), [boxColor]);
+  const ribbonMat = useMemo(() => getLegoMaterial(ribbonColor, 'plastic'), [ribbonColor]);
+
+  const bodyGeo = useMemo(() => buildCustomLegoBoxGeometry(w, h * 0.78, d, false, 0.2), [w, h, d]);
+  const lidGeo = useMemo(
+    () => buildCustomLegoBoxGeometry(w * 1.04, h * 0.24, d * 1.04, true, Math.min(w, d) * 0.48),
+    [w, h, d],
+  );
+  const bowStudGeo = useMemo(() => getLegoRoundBrickGeometry(0.45, 0.85, true, 10), []);
 
   return (
     <group {...groupProps} scale={scale}>
-      {/* Main Wrapped Box */}
-      <mesh position={[0, h * 0.46, 0]} castShadow receiveShadow>
-        <boxGeometry args={[w, h * 0.92, d]} />
-        <meshStandardMaterial
-          color={boxColor}
-          normalMap={fabricNormal}
-          normalScale={new THREE.Vector2(0.18, 0.18)}
-          roughness={0.56}
-          metalness={0.08}
-        />
+      {/* Main LEGO Brick Box */}
+      <mesh position={[0, 0, 0]} geometry={bodyGeo} material={boxMat} castShadow receiveShadow />
+
+      {/* Overhanging Studded LEGO Lid Plate */}
+      <mesh
+        position={[0, h * 0.76, 0]}
+        geometry={lidGeo}
+        material={boxMat}
+        castShadow
+        receiveShadow
+      />
+
+      {/* Crisp LEGO Ribbon Tiles */}
+      <mesh position={[0, h * 0.5, 0]} material={ribbonMat} castShadow>
+        <boxGeometry args={[w * 1.06, h * 1.02, d * 0.22]} />
+      </mesh>
+      <mesh position={[0, h * 0.5, 0]} material={ribbonMat} castShadow>
+        <boxGeometry args={[w * 0.22, h * 1.02, d * 1.06]} />
       </mesh>
 
-      {/* Overhanging Box Lid */}
-      <mesh position={[0, h * 0.88, 0]} castShadow receiveShadow>
-        <boxGeometry args={[w * 1.05, h * 0.18, d * 1.05]} />
-        <meshStandardMaterial
-          color={boxColor}
-          normalMap={fabricNormal}
-          normalScale={new THREE.Vector2(0.18, 0.18)}
-          roughness={0.52}
-          metalness={0.08}
-        />
-      </mesh>
-
-      {/* Crossed Satin Ribbons */}
-      <mesh position={[0, h * 0.49, 0]} castShadow>
-        <boxGeometry args={[w * 1.07, h * 0.98, d * 0.16]} />
-        <meshPhysicalMaterial
-          color={ribbonColor}
-          roughness={0.28}
-          metalness={0.45}
-          clearcoat={0.65}
-        />
-      </mesh>
-      <mesh position={[0, h * 0.49, 0]} castShadow>
-        <boxGeometry args={[w * 0.16, h * 0.98, d * 1.07]} />
-        <meshPhysicalMaterial
-          color={ribbonColor}
-          roughness={0.28}
-          metalness={0.45}
-          clearcoat={0.65}
-        />
-      </mesh>
-
-      {/* Sculpted 3D Bow Loops */}
-      <group position={[0, h * 0.99, 0]}>
-        {[0, Math.PI / 2, Math.PI, -Math.PI / 2].map((ang) => (
+      {/* LEGO 1x1 Round Stud + Bow Clips on Top */}
+      <group position={[0, h + LEGO_PLATE_H * 0.15, 0]}>
+        <mesh geometry={bowStudGeo} material={ribbonMat} castShadow />
+        {[-1, 1].map((side) => (
           <mesh
-            key={`loop-${ang}`}
-            position={[Math.cos(ang) * w * 0.14, 0.04, Math.sin(ang) * d * 0.14]}
-            rotation={[0.35, ang, 0]}
+            key={`bow-${side}`}
+            position={[side * w * 0.2, 0.06, 0]}
+            rotation={[0, 0, side * -0.4]}
+            material={ribbonMat}
             castShadow
           >
-            <torusGeometry args={[w * 0.13, w * 0.032, 6, 12]} />
-            <meshPhysicalMaterial
-              color={ribbonColor}
-              roughness={0.26}
-              metalness={0.48}
-              clearcoat={0.7}
-            />
+            <boxGeometry args={[w * 0.22, 0.08, d * 0.16]} />
           </mesh>
         ))}
-        <mesh position={[0, 0.03, 0]}>
-          <sphereGeometry args={[w * 0.065, 8, 8]} />
-          <meshPhysicalMaterial color={ribbonColor} roughness={0.26} metalness={0.5} />
-        </mesh>
       </group>
     </group>
   );

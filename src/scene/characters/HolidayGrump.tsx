@@ -1,7 +1,6 @@
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
-import { getFabricNormalMap } from '../../assets/proceduralTextures';
 import { useVillage } from '../../state/villageStore';
 import {
   createGrumpCaughtCurve,
@@ -10,12 +9,22 @@ import {
   GRUMP_PEEK_POS,
   villageCollisionWorld,
 } from '../collisionSystem';
+import {
+  getMinifigTorsoGeometry,
+  LegoClawHand,
+  LegoMinifigHeadBase,
+} from '../lego/LegoMinifigParts';
+import { getLegoMaterial, LEGO_COLORS } from '../lego/legoKit';
 import { RealisticGift } from '../RealisticGift';
 import { getGroundHeight } from '../terrainMath';
 
+/**
+ * Iconic LEGO Holiday Grump Minifigure!
+ * Bright green LEGO minifigure legs, trapezoidal torso, C-claw green hands,
+ * red & yellow scarf bricks, cylindrical green head with slanted brows & glowing yellow eyes!
+ */
 export function HolidayGrump() {
   const { grumpState, catchGrump, motionPaused } = useVillage();
-  const furNormal = useMemo(() => getFabricNormalMap(), []);
 
   const rootRef = useRef<THREE.Group>(null);
   const bodyRef = useRef<THREE.Group>(null);
@@ -23,6 +32,13 @@ export function HolidayGrump() {
   const rightLegRef = useRef<THREE.Group>(null);
   const leftArmRef = useRef<THREE.Group>(null);
   const rightArmRef = useRef<THREE.Group>(null);
+
+  const torsoGeo = useMemo(() => getMinifigTorsoGeometry(), []);
+  const greenMat = useMemo(() => getLegoMaterial(LEGO_COLORS.brightGreen, 'plastic'), []);
+  const darkGreenMat = useMemo(() => getLegoMaterial(LEGO_COLORS.darkGreen, 'plastic'), []);
+  const redMat = useMemo(() => getLegoMaterial(LEGO_COLORS.red, 'plastic'), []);
+  const yellowMat = useMemo(() => getLegoMaterial(LEGO_COLORS.yellow, 'plastic'), []);
+  const blackMat = useMemo(() => getLegoMaterial(LEGO_COLORS.black, 'plastic'), []);
 
   const sneakCurve = useMemo(() => createGrumpSneakCurve(), []);
   const retreatCurveRef = useRef<THREE.CatmullRomCurve3 | null>(null);
@@ -117,11 +133,10 @@ export function HolidayGrump() {
       root.position.set(renderX, getGroundHeight(renderX, renderZ), renderZ);
       root.lookAt(lookX, getGroundHeight(lookX, lookZ), lookZ);
 
-      // Exaggerated sneaky tiptoe cycle
       const step = motionPaused || shouldYield ? 0 : Math.sin(t * 6.8);
       if (bodyRef.current) {
         bodyRef.current.position.y = Math.abs(step) * 0.08;
-        bodyRef.current.rotation.x = 0.22; // hunched sneak posture
+        bodyRef.current.rotation.x = 0.2;
       }
       if (leftLegRef.current && rightLegRef.current) {
         leftLegRef.current.rotation.x = step * 0.72;
@@ -190,120 +205,109 @@ export function HolidayGrump() {
         document.body.style.cursor = 'auto';
       }}
     >
-      {/* Contact shadow */}
       <mesh position={[0, 0.015, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <circleGeometry args={[0.32, 16]} />
-        <meshBasicMaterial color="#0b172c" transparent opacity={0.32} depthWrite={false} />
+        <circleGeometry args={[0.3, 14]} />
+        <meshBasicMaterial color="#0b172c" transparent opacity={0.3} depthWrite={false} />
       </mesh>
 
-      <group ref={bodyRef}>
-        {/* Fuzzy Green Legs & Boots */}
-        {[-0.11, 0.11].map((lx, idx) => (
+      <group ref={bodyRef} scale={1.08}>
+        {/* Hip Block */}
+        <mesh position={[0, 0.35, 0]} material={greenMat} castShadow>
+          <boxGeometry args={[0.37, 0.1, 0.19]} />
+        </mesh>
+
+        {/* Blocky Green LEGO Legs & Red Boots */}
+        {[-0.1, 0.1].map((lx, idx) => (
           <group
             key={`leg-${lx}`}
             ref={idx === 0 ? leftLegRef : rightLegRef}
-            position={[lx, 0.36, 0]}
+            position={[lx, 0.33, 0]}
           >
-            <mesh position={[0, -0.15, 0]} castShadow>
-              <capsuleGeometry args={[0.058, 0.18, 6, 10]} />
-              <meshStandardMaterial color="#3c9e42" roughness={0.92} />
+            <mesh position={[0, -0.11, 0]} material={greenMat} castShadow>
+              <boxGeometry args={[0.16, 0.21, 0.17]} />
             </mesh>
-            <mesh position={[0, -0.3, 0.06]} castShadow>
-              <capsuleGeometry args={[0.06, 0.12, 6, 10]} />
-              <meshStandardMaterial color="#7a1c28" roughness={0.75} />
+            <mesh position={[0, -0.25, 0.025]} material={redMat} castShadow>
+              <boxGeometry args={[0.165, 0.1, 0.23]} />
             </mesh>
           </group>
         ))}
 
-        {/* Pear-Shaped Fuzzy Forest Gremlin Torso */}
-        <mesh position={[0, 0.62, 0]} scale={[1.05, 1.28, 0.92]} castShadow receiveShadow>
-          <sphereGeometry args={[0.24, 18, 18]} />
-          <meshStandardMaterial
-            color="#3e9d44"
-            normalMap={furNormal}
-            normalScale={new THREE.Vector2(0.55, 0.55)}
-            roughness={0.92}
-          />
+        {/* Trapezoidal Green LEGO Torso & Crooked Scarf */}
+        <mesh
+          geometry={torsoGeo}
+          position={[0, 0.39, 0]}
+          material={greenMat}
+          castShadow
+          receiveShadow
+        />
+        <mesh position={[0, 0.81, 0]} material={redMat} castShadow>
+          <boxGeometry args={[0.34, 0.075, 0.23]} />
+        </mesh>
+        <mesh position={[0.12, 0.67, 0.12]} rotation={[0.1, 0, -0.2]} material={yellowMat}>
+          <boxGeometry args={[0.09, 0.24, 0.04]} />
         </mesh>
 
-        {/* Crooked Cranberry & Gold Scarf */}
-        <mesh position={[0, 0.88, 0]} rotation={[Math.PI / 2 + 0.1, 0, 0.1]}>
-          <torusGeometry args={[0.15, 0.055, 10, 20]} />
-          <meshStandardMaterial color="#a61c2b" normalMap={furNormal} roughness={0.88} />
-        </mesh>
-        <mesh position={[0.12, 0.72, 0.14]} rotation={[0.15, 0, -0.25]}>
-          <boxGeometry args={[0.09, 0.28, 0.04]} />
-          <meshStandardMaterial color="#eab343" normalMap={furNormal} roughness={0.86} />
-        </mesh>
-
-        {/* Sneaky Arms */}
-        <group ref={leftArmRef} position={[-0.22, 0.8, 0]}>
-          <mesh position={[0, -0.16, 0]} castShadow>
-            <capsuleGeometry args={[0.048, 0.18, 6, 10]} />
-            <meshStandardMaterial color="#3e9d44" normalMap={furNormal} roughness={0.92} />
+        {/* Sneaky LEGO Arms & Green C-Claws */}
+        <group ref={leftArmRef} position={[-0.21, 0.75, 0]}>
+          <mesh position={[-0.02, -0.11, 0]} rotation={[0, 0, 0.12]} material={greenMat} castShadow>
+            <boxGeometry args={[0.095, 0.23, 0.1]} />
           </mesh>
+          <LegoClawHand color={LEGO_COLORS.brightGreen} position={[-0.04, -0.24, 0.04]} />
         </group>
-        <group ref={rightArmRef} position={[0.22, 0.8, 0]}>
-          <mesh position={[0, -0.16, 0]} castShadow>
-            <capsuleGeometry args={[0.048, 0.18, 6, 10]} />
-            <meshStandardMaterial color="#3e9d44" normalMap={furNormal} roughness={0.92} />
+        <group ref={rightArmRef} position={[0.21, 0.75, 0]}>
+          <mesh position={[0.02, -0.11, 0]} rotation={[0, 0, -0.12]} material={greenMat} castShadow>
+            <boxGeometry args={[0.095, 0.23, 0.1]} />
           </mesh>
+          <LegoClawHand color={LEGO_COLORS.brightGreen} position={[0.04, -0.24, 0.04]} />
         </group>
 
-        {/* Stolen Present while Sneaking */}
+        {/* Stolen LEGO Present while Sneaking */}
         {grumpState === 'sneaking' && (
           <RealisticGift
-            position={[0, 0.58, 0.34]}
-            scale={0.82}
+            position={[0, 0.56, 0.34]}
+            scale={0.8}
             rotation={[0.2, 0.5, 0.1]}
-            boxColor="#9e1c2b"
-            ribbonColor="#f2c45a"
+            boxColor={LEGO_COLORS.red}
+            ribbonColor={LEGO_COLORS.yellow}
           />
         )}
 
-        {/* Mischievous Head, Tufted Crest, Pointy Ears & Glowing Amber Eyes */}
-        <group position={[0, 1.07, 0.02]}>
-          <mesh scale={[0.96, 1.12, 0.96]} castShadow>
-            <sphereGeometry args={[0.18, 16, 16]} />
-            <meshStandardMaterial color="#4bbf51" roughness={0.9} />
+        {/* Cylindrical Green LEGO Head + Spiky Hair Tuft + Glowing Mischievous Eyes */}
+        <group position={[0, 0.97, 0]}>
+          <LegoMinifigHeadBase color={LEGO_COLORS.brightGreen} />
+          <mesh position={[0, 0.21, 0]} rotation={[-0.15, 0, 0.15]} material={darkGreenMat}>
+            <coneGeometry args={[0.07, 0.15, 6]} />
           </mesh>
-          {/* Scruffy Hair Tuft */}
-          <mesh position={[0, 0.21, -0.02]} rotation={[-0.2, 0, 0.15]}>
-            <coneGeometry args={[0.065, 0.14, 8]} />
-            <meshStandardMaterial color="#2c8432" roughness={0.92} />
-          </mesh>
-          {/* Pointy Ears */}
-          {[-0.19, 0.19].map((ex, i) => (
+          {[-0.16, 0.16].map((ex, i) => (
             <mesh
               key={`ear-${ex}`}
-              position={[ex, 0.02, -0.02]}
-              rotation={[0, 0, i === 0 ? 1.15 : -1.15]}
+              position={[ex, 0.02, 0]}
+              rotation={[0, 0, i === 0 ? 1.1 : -1.1]}
+              material={greenMat}
             >
-              <coneGeometry args={[0.045, 0.14, 8]} />
-              <meshStandardMaterial color="#43ad49" roughness={0.92} />
+              <coneGeometry args={[0.045, 0.12, 6]} />
             </mesh>
           ))}
-          {/* Glowing Mischievous Yellow Eyes & Slanted Brows */}
-          {[-0.065, 0.065].map((ex, i) => (
-            <group key={`eye-${ex}`} position={[ex, 0.035, 0.155]}>
+          {[-0.055, 0.055].map((ex, i) => (
+            <group key={`eye-${ex}`} position={[ex, 0.03, 0.145]}>
               <mesh>
-                <sphereGeometry args={[0.032, 10, 10]} />
+                <boxGeometry args={[0.048, 0.048, 0.02]} />
                 <meshBasicMaterial color={[2.2, 1.9, 0.3]} toneMapped={false} />
               </mesh>
-              <mesh position={[0, 0, 0.022]}>
-                <sphereGeometry args={[0.015, 8, 8]} />
-                <meshStandardMaterial color="#111" roughness={0.2} />
+              <mesh position={[0, 0, 0.015]} material={blackMat}>
+                <boxGeometry args={[0.022, 0.022, 0.012]} />
               </mesh>
-              <mesh position={[0, 0.042, 0.01]} rotation={[0, 0, i === 0 ? -0.38 : 0.38]}>
+              <mesh
+                position={[0, 0.038, 0.012]}
+                rotation={[0, 0, i === 0 ? -0.35 : 0.35]}
+                material={darkGreenMat}
+              >
                 <boxGeometry args={[0.075, 0.018, 0.02]} />
-                <meshStandardMaterial color="#1c5421" roughness={0.88} />
               </mesh>
             </group>
           ))}
-          {/* Cheeky Grin */}
-          <mesh position={[0, -0.055, 0.16]} rotation={[0.1, 0, Math.PI]}>
-            <torusGeometry args={[0.065, 0.012, 6, 12, Math.PI]} />
-            <meshStandardMaterial color="#1b3d1e" roughness={0.7} />
+          <mesh position={[0, -0.055, 0.145]} material={darkGreenMat}>
+            <boxGeometry args={[0.11, 0.022, 0.015]} />
           </mesh>
         </group>
       </group>
