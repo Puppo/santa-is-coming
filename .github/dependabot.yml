@@ -9,13 +9,22 @@ updates:
     # above the catch-all.
     groups:
       three-ecosystem:
-        patterns: ["three", "@types/three", "@react-three/*","postprocessing"]
+        patterns: ["three", "@types/three", "@react-three/*", "postprocessing"]
         update-types: [minor, patch]
       react:
         patterns: ["react", "react-dom", "@types/react", "@types/react-dom"]
         update-types: [minor, patch]
       tooling:
-        patterns: ["@biomejs/biome", "typescript", "vite", "@vitejs/*", "vitest", "jsdom", "@testing-library/*"]
+        patterns:
+          [
+            "@biomejs/biome",
+            "typescript",
+            "vite",
+            "@vitejs/*",
+            "vitest",
+            "jsdom",
+            "@testing-library/*",
+          ]
         update-types: [minor, patch]
       # Majors are grouped only for families that must move together;
       # every other major stays an individual PR. None are auto-merged.
